@@ -6,6 +6,9 @@ pub enum Shortcut {
     OpenApp,
     Previous,
     Close,
+    /// For the app you're using, and for all of them.
+    TitleBar,
+    AllTitleBars,
     GoTo(u64),
 }
 
@@ -15,6 +18,8 @@ impl Shortcut {
             '\r' => Some(Self::OpenApp),
             'p' => Some(Self::Previous),
             'q' => Some(Self::Close),
+            't' => Some(Self::TitleBar),
+            'T' => Some(Self::AllTitleBars),
             '1'..='9' => key.to_digit(10).map(|desktop| Self::GoTo(desktop.into())),
             _ => None,
         }
@@ -26,11 +31,13 @@ impl Oblio {
         match shortcut {
             Shortcut::OpenApp => self.open_app(),
             Shortcut::Previous => self.world.use_previous(),
+            Shortcut::TitleBar => self.switch_title_bar(),
+            Shortcut::AllTitleBars => self.switch_all_title_bars(),
             Shortcut::GoTo(desktop) => self.world.go_to(desktop),
             Shortcut::Close => {
                 // Only a question: the app closes the window itself.
                 if let Some(window) = self.front() {
-                    window.send_close();
+                    window.surface.send_close();
                 }
             }
         }

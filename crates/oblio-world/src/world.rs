@@ -1,4 +1,4 @@
-use crate::{Place, Window};
+use crate::{Edges, Place, TitleBars, Window};
 
 pub struct World {
     pub windows: Vec<Window>,
@@ -9,11 +9,19 @@ pub struct World {
     pub desktop: u64,
     /// The width and height of the screen.
     pub screen: (i32, i32),
+    pub title_bars: TitleBars,
 }
 
 impl World {
     pub fn new() -> Self {
-        Self { windows: Vec::new(), next_id: 1, recent: Vec::new(), desktop: 1, screen: (1280, 800) }
+        Self {
+            windows: Vec::new(),
+            next_id: 1,
+            recent: Vec::new(),
+            desktop: 1,
+            screen: (1280, 800),
+            title_bars: TitleBars::default(),
+        }
     }
 
     /// Open window on the desktop on screen -> return window id
@@ -21,7 +29,17 @@ impl World {
         let id = self.next_id;
         self.next_id += 1;
 
-        self.windows.push(Window { id, app, desktop: self.desktop, place: self.new_place() });
+        let place = self.new_place();
+        // Until the app lets us draw the bar, we take it that it draws its own.
+        let draws_its_own_bar = true;
+        self.windows.push(Window {
+            id,
+            app,
+            draws_its_own_bar,
+            desktop: self.desktop,
+            place,
+            pulled: Edges::default(),
+        });
         self.recent.push(id);
 
         id
@@ -43,9 +61,50 @@ impl World {
         }
     }
 
+    /// Pull a window's edges by this much, counted from where it was when you started.
+    pub fn resize_window(&mut self, id: u64, from: Place, edges: Edges, by: (i32, i32), smallest: (i32, i32)) {
+        if let Some(window) = self.windows.iter_mut().find(|window| window.id == id) {
+            window.place = from.pulled(edges, by, smallest, self.screen);
+            window.pulled = edges;
+        }
+    }
+
+    /// Where a window really is on the screen, now that its app drew it in this size. Apps are late, or round it.
+    pub fn shown(&self, id: u64, width: i32, height: i32) -> Option<Place> {
+        let window = self.windows.iter().find(|window| window.id == id)?;
+        Some(window.place.reachable(self.screen).with_size(width, height, window.pulled))
+    }
+
     /// Where to show a window. On a smaller screen that can differ from its real place, which is kept.
     pub fn place(&self, id: u64) -> Option<Place> {
         self.windows.iter().find(|window| window.id == id).map(|window| window.place.reachable(self.screen))
+    }
+
+    /// An app told us its name. That can be after its window opened.
+    pub fn set_app(&mut self, id: u64, app: String) {
+        if let Some(window) = self.windows.iter_mut().find(|window| window.id == id) {
+            window.app = app;
+        }
+    }
+
+    pub fn draws_its_own_bar(&mut self, id: u64, its_own: bool) {
+        if let Some(window) = self.windows.iter_mut().find(|window| window.id == id) {
+            window.draws_its_own_bar = its_own;
+        }
+    }
+
+    pub fn has_title_bar(&self, id: u64) -> bool {
+        let window = self.windows.iter().find(|window| window.id == id);
+        window.is_some_and(|window| self.title_bars.shown(&window.app, window.draws_its_own_bar))
+    }
+
+    /// Title bar on or off for all windows of this one's app, now and later. An app without a name can't be remembered.
+    pub fn switch_title_bar(&mut self, id: u64) {
+        let shown = !self.has_title_bar(id);
+        let window = self.windows.iter().find(|window| window.id == id);
+        if let Some(window) = window.filter(|window| !window.app.is_empty()) {
+            self.title_bars.apps.insert(window.app.clone(), shown);
+        }
     }
 
     /// The windows on this desktop, the one in front first.

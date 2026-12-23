@@ -33,9 +33,13 @@ impl CompositorHandler for Oblio {
         &client.get_data::<ClientState>().expect("every app gets one when it connects").compositor
     }
 
-    /// An app has a new picture ready.
+    /// An app has a new picture ready. For a new window there's no picture yet: the app asks what it should look like.
     fn commit(&mut self, surface: &WlSurface) {
         on_commit_buffer_handler::<Self>(surface);
+        if let Some(window) = self.windows.iter_mut().find(|window| window.surface.wl_surface() == surface) {
+            window.has_new_picture();
+        }
+        self.tell_app_its_first_state(surface);
         self.changed = true;
     }
 }

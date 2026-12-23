@@ -1,9 +1,15 @@
-use oblio_world::{Place, Window, World};
+use oblio_world::{Edges, Place, Window, World};
 
 #[test]
 fn a_window_knows_its_number_and_its_app() {
-    let window =
-        Window { id: 1, app: String::from("files"), desktop: 1, place: Place { x: 0, y: 0, width: 100, height: 100 } };
+    let window = Window {
+        id: 1,
+        app: String::from("files"),
+        draws_its_own_bar: false,
+        desktop: 1,
+        place: Place { x: 0, y: 0, width: 100, height: 100 },
+        pulled: Edges::default(),
+    };
     assert_eq!(window.id, 1);
     assert_eq!(window.app, "files");
 }

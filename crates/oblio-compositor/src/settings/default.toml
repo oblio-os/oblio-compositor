@@ -1,0 +1,19 @@
+# How your desktop looks and behaves. Save this file, and the desktop changes at once.
+
+[windows]
+# How thick the border is, in pixels: 0 to 6.
+border_width = 2
+# How round the corners are, in pixels: 0 to 24. 0 is square.
+corner_radius = 10
+# The border of the window you're using, and of all the others.
+accent_color = "#e6c784"
+inactive_color = "#444548"
+# How far from the border you can still grab it to resize, on both sides, in pixels: 2 to 30.
+resize_area = 10
+
+[title_bars]
+# For every app without its own choice below.
+show = false
+
+# Apps with their own choice, like: "org.kde.konsole" = true
+[title_bars.apps]

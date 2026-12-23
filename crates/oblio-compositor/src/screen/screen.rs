@@ -4,16 +4,17 @@ use smithay::{
     backend::{
         egl::{context::GlAttributes, ffi::egl},
         renderer::{
-            Color32F, Frame, Renderer,
+            Frame, Renderer,
             element::{
-                Kind,
+                Kind, RenderElement,
+                memory::MemoryRenderBufferRenderElement,
                 surface::{WaylandSurfaceRenderElement, render_elements_from_surface_tree},
             },
-            gles::GlesRenderer,
-            utils::draw_render_elements,
+            gles::{GlesError, GlesFrame, GlesRenderer},
         },
         winit::{self, WinitEventLoop, WinitGraphicsBackend},
     },
+    input::pointer::CursorImageStatus,
     reexports::{
         wayland_server::protocol::wl_surface::WlSurface,
         winit::{dpi::LogicalSize, window::Window},
@@ -21,22 +22,30 @@ use smithay::{
     utils::{Logical, Physical, Point, Rectangle, Size, Transform},
 };
 
-const BACKGROUND: Color32F = Color32F::new(0.10, 0.11, 0.15, 1.0);
+use super::border::{Border, BorderPrograms};
+use crate::{
+    theme::Theme,
+    title_bar::{Painter, TitleBar},
+};
 
-/// What an app drew, and where it goes.
+/// What an app drew, where it goes, and what we draw around it.
 pub struct Picture {
     pub surface: WlSurface,
     pub corner: Point<i32, Logical>,
+    pub border: Option<Border>,
+    pub bar: Option<TitleBar>,
 }
 
 /// What we draw on. For now that's a window on the desktop we run in.
 pub struct Screen {
     window: WinitGraphicsBackend<GlesRenderer>,
+    painter: Painter,
+    borders: BorderPrograms,
 }
 
 impl Screen {
     /// The screen, and what the person does with it.
-    pub fn open() -> Result<(Self, WinitEventLoop), Box<dyn Error>> {
+    pub fn open(theme: &Theme) -> Result<(Self, WinitEventLoop), Box<dyn Error>> {
         // Our own window goes through X11 when it can: on Wayland, showing a picture can hold everything else up.
         // Apps inside are not affected.
         if std::env::var_os("DISPLAY").is_some() {
@@ -50,28 +59,67 @@ impl Screen {
         // Smithay's own choice for `cargo run` is a slower debug mode.
         let graphics = GlAttributes { version: (3, 0), profile: None, debug: false, vsync: false };
 
-        let (window, person) = winit::init_from_attributes_with_gl_attr::<GlesRenderer>(window, graphics)?;
-        Ok((Self { window }, person))
+        let (mut window, person) = winit::init_from_attributes_with_gl_attr::<GlesRenderer>(window, graphics)?;
+        let borders = BorderPrograms::new(window.renderer())?;
+        Ok((Self { window, borders, painter: Painter::new(theme) }, person))
     }
 
     pub fn size(&self) -> Size<i32, Physical> {
         self.window.window_size()
     }
 
-    /// Draw the background, then the windows on it. The one in front goes first in the list.
-    pub fn draw(&mut self, pictures: &[Picture]) -> Result<(), Box<dyn Error>> {
+    /// The desktop we run in draws the pointer for us, unless an app drew its own.
+    pub fn set_cursor(&self, cursor: &CursorImageStatus) {
+        let window = self.window.window();
+        if let CursorImageStatus::Named(icon) = cursor {
+            window.set_cursor(*icon);
+        }
+        window.set_cursor_visible(matches!(cursor, CursorImageStatus::Named(_)));
+    }
+
+    /// Draw the background, then everything on it. What is in front goes first in the list.
+    pub fn draw(&mut self, theme: &Theme, pictures: &[Picture]) -> Result<(), Box<dyn Error>> {
         let size = self.size();
         let everything = Rectangle::from_size(size);
         {
             let (renderer, mut canvas) = self.window.bind()?;
-            let mut parts: Vec<WaylandSurfaceRenderElement<GlesRenderer>> = Vec::new();
-            for Picture { surface, corner } in pictures {
+            let mut ready = Vec::new();
+            for Picture { surface, corner, border, bar } in pictures {
                 let corner = corner.to_physical(1);
-                parts.extend(render_elements_from_surface_tree(renderer, surface, corner, 1.0, 1.0, Kind::Unspecified));
+                let parts: Vec<WaylandSurfaceRenderElement<GlesRenderer>> =
+                    render_elements_from_surface_tree(renderer, surface, corner, 1.0, 1.0, Kind::Unspecified);
+                let bar = bar.as_ref().map(|bar| {
+                    let picture = self.painter.picture(bar, theme);
+                    let corner = (f64::from(bar.place.x), f64::from(bar.place.y));
+                    MemoryRenderBufferRenderElement::from_buffer(
+                        renderer,
+                        corner,
+                        &picture,
+                        None,
+                        None,
+                        None,
+                        Kind::Unspecified,
+                    )
+                });
+                ready.push((parts, border, bar.transpose()?));
             }
+            let windows: Vec<u64> = pictures.iter().filter_map(|picture| Some(picture.bar.as_ref()?.window)).collect();
+            self.painter.keep_only(&windows);
             let mut frame = renderer.render(&mut canvas, size, Transform::Flipped180)?;
-            frame.clear(BACKGROUND, &[everything])?;
-            draw_render_elements(&mut frame, 1.0, &parts, &[everything])?;
+            frame.clear(theme.background, &[everything])?;
+            for (parts, border, bar) in ready.iter().rev() {
+                if let Some(border) = border {
+                    self.borders.draw(&mut frame, border, size)?;
+                    self.borders.cut(&mut frame, border, size);
+                }
+                for part in parts.iter().rev() {
+                    draw_part(&mut frame, part)?;
+                }
+                if let Some(bar) = bar {
+                    draw_part(&mut frame, bar)?;
+                }
+                self.borders.stop_cutting(&mut frame);
+            }
             let _ = frame.finish()?;
         }
         self.window.submit(Some(&[everything]))?;
@@ -86,4 +134,11 @@ impl Screen {
         let done = unsafe { egl::SwapInterval(**display, 0) };
         if done == egl::FALSE { Err("the graphics driver won't stop waiting for the screen".into()) } else { Ok(()) }
     }
+}
+
+/// Draw one picture as if every pixel may be see-through. Where the app says it isn't, the graphics card would take a shortcut,
+/// and that would leave black corners.
+fn draw_part(frame: &mut GlesFrame<'_, '_>, part: &impl RenderElement<GlesRenderer>) -> Result<(), GlesError> {
+    let place = part.geometry(1.0.into());
+    part.draw(frame, part.src(), place, &[Rectangle::from_size(place.size)], &[])
 }

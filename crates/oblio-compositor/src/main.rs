@@ -5,6 +5,9 @@
 mod app;
 mod input;
 mod screen;
+mod settings;
+mod theme;
+mod title_bar;
 mod wayland;
 
 use std::error::Error;

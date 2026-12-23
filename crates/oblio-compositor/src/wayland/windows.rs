@@ -1,46 +1,75 @@
-// Windows open, close, and ask to be dragged.
+// Windows open, close, and ask to be moved or resized.
 
+use oblio_world::Edges;
 use smithay::{
     delegate_xdg_shell,
-    reexports::wayland_server::protocol::wl_seat::WlSeat,
+    reexports::{
+        wayland_protocols::xdg::shell::server::xdg_toplevel::ResizeEdge,
+        wayland_server::protocol::{wl_seat::WlSeat, wl_surface::WlSurface},
+    },
     utils::Serial,
-    wayland::shell::xdg::{PopupSurface, PositionerState, ToplevelSurface, XdgShellHandler, XdgShellState},
+    wayland::shell::xdg::{Configure, PopupSurface, PositionerState, ToplevelSurface, XdgShellHandler, XdgShellState},
 };
 
-use crate::app::Oblio;
+use crate::app::{AppWindow, Oblio};
 
 impl XdgShellHandler for Oblio {
     fn xdg_shell_state(&mut self) -> &mut XdgShellState {
         &mut self.wayland.shell
     }
 
-    /// An app opened a window: put it in the world, and tell the app how big it is.
+    /// An app opened a window: put it in the world. What it should look like, the app hears when it asks.
     fn new_toplevel(&mut self, window: ToplevelSurface) {
         // The app hasn't told us its name yet.
         let id = self.world.open(String::new());
-        let size = self.world.place(id).map(|place| (place.width, place.height).into());
-        window.with_pending_state(|state| state.size = size);
-        window.send_configure();
-        self.windows.push((id, window));
+        self.windows.push(AppWindow::new(id, window));
         self.world_changed();
     }
 
     fn toplevel_destroyed(&mut self, window: ToplevelSurface) {
-        if let Some(at) = self.windows.iter().position(|(_, open)| *open == window) {
-            let (id, _) = self.windows.remove(at);
-            self.world.close(id);
+        if let Some(at) = self.windows.iter().position(|open| open.surface == window) {
+            let gone = self.windows.remove(at);
+            self.world.close(gone.id);
             self.world_changed();
         }
     }
 
-    /// The app says you're dragging its title bar. That only counts while you really hold the button on that window.
+    /// The app says you're dragging its title bar.
     fn move_request(&mut self, window: ToplevelSurface, _seat: WlSeat, serial: Serial) {
-        let id = self.windows.iter().find(|(_, open)| *open == window).map(|(id, _)| *id);
-        if let Some(id) = id
-            && self.wayland.pointer.has_grab(serial)
-        {
-            self.start_drag(id);
+        if let Some(id) = self.held(&window, serial) {
+            self.start_move(id);
         }
+    }
+
+    /// The app says you're dragging an edge or a corner.
+    fn resize_request(&mut self, window: ToplevelSurface, _seat: WlSeat, serial: Serial, edge: ResizeEdge) {
+        use ResizeEdge::*;
+        let edges = Edges {
+            left: matches!(edge, Left | TopLeft | BottomLeft),
+            right: matches!(edge, Right | TopRight | BottomRight),
+            top: matches!(edge, Top | TopLeft | TopRight),
+            bottom: matches!(edge, Bottom | BottomLeft | BottomRight),
+        };
+        if let Some(id) = self.held(&window, serial) {
+            self.start_resize(id, edges);
+        }
+    }
+
+    fn app_id_changed(&mut self, window: ToplevelSurface) {
+        self.learn_about(&window);
+    }
+    fn title_changed(&mut self, window: ToplevelSurface) {
+        self.learn_about(&window);
+    }
+
+    /// The app got our message, so it may get the next one.
+    fn ack_configure(&mut self, surface: WlSurface, message: Configure) {
+        if let Configure::Toplevel(message) = message
+            && let Some(window) = self.windows.iter_mut().find(|window| *window.surface.wl_surface() == surface)
+        {
+            window.answered(message.serial);
+        }
+        self.changed = true;
     }
 
     // Menus: not yet. The app is told that its menu closed, so it doesn't wait for it.
@@ -51,3 +80,11 @@ impl XdgShellHandler for Oblio {
     fn reposition_request(&mut self, _menu: PopupSurface, _place: PositionerState, _token: u32) {}
 }
 delegate_xdg_shell!(Oblio);
+
+impl Oblio {
+    /// The window's number, but only while you really hold a mouse button on it. An app can't drag things by itself.
+    fn held(&self, window: &ToplevelSurface, serial: Serial) -> Option<u64> {
+        let id = self.windows.iter().find(|open| open.surface == *window)?.id;
+        self.wayland.pointer.has_grab(serial).then_some(id)
+    }
+}

@@ -3,9 +3,19 @@ use std::error::Error;
 use smithay::{
     input::{SeatState, keyboard::KeyboardHandle, pointer::PointerHandle},
     output::Output,
-    reexports::wayland_server::DisplayHandle,
+    reexports::{
+        wayland_protocols_misc::server_decoration::server::org_kde_kwin_server_decoration_manager::Mode as DefaultMode,
+        wayland_server::DisplayHandle,
+    },
     wayland::{
-        compositor::CompositorState, selection::data_device::DataDeviceState, shell::xdg::XdgShellState, shm::ShmState,
+        compositor::CompositorState,
+        cursor_shape::CursorShapeManagerState,
+        selection::data_device::DataDeviceState,
+        shell::{
+            kde::decoration::KdeDecorationState,
+            xdg::{XdgShellState, decoration::XdgDecorationState},
+        },
+        shm::ShmState,
     },
 };
 
@@ -20,6 +30,7 @@ pub struct Wayland {
     pub(super) shm: ShmState,
     pub(super) seats: SeatState<Oblio>,
     pub(super) clipboard: DataDeviceState,
+    pub(super) frames: KdeDecorationState,
     pub keyboard: KeyboardHandle<Oblio>,
     pub pointer: PointerHandle<Oblio>,
     pub output: Output,
@@ -33,6 +44,9 @@ impl Wayland {
         let keyboard = seat.add_keyboard(Default::default(), 400, 25)?;
         let pointer = seat.add_pointer();
 
+        CursorShapeManagerState::new::<Oblio>(display);
+        XdgDecorationState::new::<Oblio>(display);
+
         Ok(Self {
             display: display.clone(),
             compositor: CompositorState::new::<Oblio>(display),
@@ -40,6 +54,7 @@ impl Wayland {
             shm: ShmState::new::<Oblio>(display, []),
             seats,
             clipboard: DataDeviceState::new::<Oblio>(display),
+            frames: KdeDecorationState::new::<Oblio>(display, DefaultMode::Server),
             keyboard,
             pointer,
             output: output::new(display),

@@ -1,10 +1,10 @@
 // The keyboard and the pointer, as apps see them.
 
 use smithay::{
-    delegate_seat,
+    delegate_cursor_shape, delegate_seat,
     input::{Seat, SeatHandler, SeatState, pointer::CursorImageStatus},
     reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface},
-    wayland::selection::data_device::set_data_device_focus,
+    wayland::{selection::data_device::set_data_device_focus, tablet_manager::TabletSeatHandler},
 };
 
 use crate::app::Oblio;
@@ -24,6 +24,14 @@ impl SeatHandler for Oblio {
         set_data_device_focus(&self.wayland.display, seat, client);
     }
 
-    fn cursor_image(&mut self, _seat: &Seat<Self>, _image: CursorImageStatus) {}
+    /// The app under the pointer wants it to look like this.
+    fn cursor_image(&mut self, _seat: &Seat<Self>, image: CursorImageStatus) {
+        self.app_cursor = image;
+        self.changed = true;
+    }
 }
 delegate_seat!(Oblio);
+
+// Apps can ask for a pointer by its name, like "text" or "hand".
+impl TabletSeatHandler for Oblio {}
+delegate_cursor_shape!(Oblio);

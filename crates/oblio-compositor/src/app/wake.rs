@@ -1,18 +1,25 @@
-use std::{error::Error, os::fd::AsFd, sync::Arc};
+use std::{
+    error::Error,
+    os::fd::{AsFd, OwnedFd},
+    sync::Arc,
+};
 
 use smithay::{
     backend::winit::{WinitEvent, WinitEventLoop},
     reexports::{
-        calloop::{Interest, LoopHandle, Mode, PostAction, generic::Generic},
+        calloop::{
+            Interest, LoopHandle, Mode, PostAction,
+            generic::{Generic, NoIoDrop},
+        },
         wayland_server::Display,
     },
     wayland::socket::ListeningSocketSource,
 };
 
 use super::Oblio;
-use crate::wayland::ClientState;
+use crate::{settings, wayland::ClientState};
 
-/// The three things that wake us up. Until one of them happens, we sleep.
+/// The things that wake us up. Until one of them happens, we sleep.
 pub fn up_for(
     on: &LoopHandle<'static, Oblio>,
     person: WinitEventLoop,
@@ -43,5 +50,17 @@ pub fn up_for(
     on.insert_source(Generic::new(talk, Interest::READ, Mode::Level), |_, _, _| Ok(PostAction::Continue))
         .map_err(|failed| failed.error)?;
 
+    // 4. The settings file changed. What the news is doesn't matter, we read the whole file.
+    match settings::watch() {
+        Ok(news) => {
+            let read = |_, news: &mut NoIoDrop<OwnedFd>, oblio: &mut Oblio| {
+                while rustix::io::read(&**news, &mut [0; 4096]).is_ok_and(|read| read > 0) {}
+                oblio.read_settings();
+                Ok(PostAction::Continue)
+            };
+            on.insert_source(Generic::new(news, Interest::READ, Mode::Level), read).map_err(|failed| failed.error)?;
+        }
+        Err(error) => eprintln!("settings: changes only show after a restart: {error}"),
+    }
     Ok(())
 }

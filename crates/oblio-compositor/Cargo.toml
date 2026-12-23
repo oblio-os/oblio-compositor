@@ -4,5 +4,8 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+cosmic-text = "0.19"
 oblio-world = { path = "../oblio-world" }
+rustix = { version = "1", features = ["fs"] }
 smithay = { version = "0.7.1", default-features = false, features = ["backend_winit", "desktop", "wayland_frontend"] }
+toml_edit = "0.25"

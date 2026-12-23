@@ -2,14 +2,15 @@ use smithay::{
     backend::input::{
         AbsolutePositionEvent, Axis, ButtonState, Event, InputBackend, PointerAxisEvent, PointerButtonEvent,
     },
-    input::pointer::{AxisFrame, ButtonEvent, MotionEvent},
+    input::pointer::{AxisFrame, ButtonEvent, CursorImageStatus, MotionEvent},
     utils::SERIAL_COUNTER,
 };
 
-use crate::app::Oblio;
+use crate::{app::Oblio, title_bar::Button};
 
-/// The left mouse button's number in Linux.
+/// The mouse buttons' numbers in Linux.
 const LEFT_BUTTON: u32 = 0x110;
+const RIGHT_BUTTON: u32 = 0x111;
 
 impl Oblio {
     pub(super) fn moved<I: InputBackend>(&mut self, event: I::PointerMotionAbsoluteEvent) {
@@ -26,14 +27,53 @@ impl Oblio {
         let pointer = self.wayland.pointer.clone();
 
         if state == ButtonState::Pressed
-            && let Some((id, ..)) = self.under_mouse()
+            && let Some((id, edges)) = self.edge
         {
             self.world.use_window(id);
             self.world_changed();
-            if button == LEFT_BUTTON && self.wayland.keyboard.modifier_state().alt {
-                self.start_drag(id);
-                return; // This click is ours. The app never hears of it.
+            // Alt works the same here as everywhere on the window.
+            match button {
+                LEFT_BUTTON if self.wayland.keyboard.modifier_state().alt => self.start_move(id),
+                LEFT_BUTTON | RIGHT_BUTTON => self.start_resize(id, edges),
+                _ => {}
             }
+            return;
+        }
+        if state == ButtonState::Pressed
+            && let Some(id) = self.bar.map(|(id, _)| id).or_else(|| Some(self.under_mouse()?.0))
+        {
+            let bar = self.bar;
+            self.world.use_window(id);
+            self.world_changed();
+            if self.wayland.keyboard.modifier_state().alt {
+                // These clicks are ours. The app never hears of them.
+                match button {
+                    LEFT_BUTTON => return self.start_move(id),
+                    RIGHT_BUTTON => return self.start_resize_here(id),
+                    _ => {}
+                }
+            }
+            if let Some((_, on)) = bar {
+                // The title bar is ours too.
+                match on {
+                    _ if button != LEFT_BUTTON => {}
+                    Some(on) => self.pressed = Some((id, on)),
+                    None => self.start_move(id),
+                }
+                return;
+            }
+        }
+        if state == ButtonState::Released
+            && button == LEFT_BUTTON
+            && let Some(pressed) = self.pressed.take()
+        {
+            self.changed = true;
+            self.tell_pointer(time);
+            // Sliding off the button before letting go cancels it.
+            if self.bar == Some((pressed.0, Some(pressed.1))) {
+                self.press(pressed.0, pressed.1);
+            }
+            return;
         }
         // An app only hears of letting go if it heard of the press.
         if state == ButtonState::Pressed || pointer.is_grabbed() {
@@ -41,6 +81,7 @@ impl Oblio {
             pointer.frame(self);
         }
         if state == ButtonState::Released && self.drag.take().is_some() {
+            self.changed = true;
             self.tell_pointer(time);
         }
     }
@@ -63,10 +104,27 @@ impl Oblio {
         pointer.frame(self);
     }
 
-    /// Tell the app under the pointer where the pointer is.
+    /// A title bar's button. Minimise and maximise come when windows can do that.
+    fn press(&mut self, id: u64, button: Button) {
+        if let (Button::Close, Some(window)) = (button, self.window(id)) {
+            window.surface.send_close();
+        }
+    }
+
+    /// Tell the app under the pointer where the pointer is. On an edge or a title bar it's ours, and no app hears of it.
     pub fn tell_pointer(&mut self, time: u32) {
-        let under = self.under_mouse().map(|(_, surface, start)| (surface, start));
         let pointer = self.wayland.pointer.clone();
+        // While you hold a button in an app, like when selecting text, you're not looking for an edge.
+        let busy = pointer.is_grabbed() || self.pressed.is_some();
+        let edge = if busy { None } else { self.edge_under_mouse() };
+        let bar = if pointer.is_grabbed() || edge.is_some() { None } else { self.title_bar_under_mouse() };
+        if edge != self.edge || bar != self.bar || matches!(self.app_cursor, CursorImageStatus::Surface(_)) {
+            self.edge = edge;
+            self.bar = bar;
+            self.changed = true;
+        }
+        let under = if edge.is_some() || bar.is_some() || self.pressed.is_some() { None } else { self.under_mouse() };
+        let under = under.map(|(_, surface, start)| (surface, start));
         pointer.motion(self, under, &MotionEvent { location: self.mouse, serial: SERIAL_COUNTER.next_serial(), time });
         pointer.frame(self);
     }
