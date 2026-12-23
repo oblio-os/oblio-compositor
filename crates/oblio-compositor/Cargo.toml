@@ -1,0 +1,8 @@
+[package]
+name = "oblio-compositor"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+oblio-world = { path = "../oblio-world" }
+smithay = { version = "0.7.1", default-features = false, features = ["backend_winit", "desktop", "wayland_frontend"] }

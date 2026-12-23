@@ -1,0 +1,53 @@
+// The pictures apps draw.
+
+use smithay::{
+    backend::renderer::utils::on_commit_buffer_handler,
+    delegate_compositor, delegate_shm,
+    reexports::wayland_server::{
+        Client,
+        backend::ClientData,
+        protocol::{wl_buffer::WlBuffer, wl_surface::WlSurface},
+    },
+    wayland::{
+        buffer::BufferHandler,
+        compositor::{CompositorClientState, CompositorHandler, CompositorState},
+        shm::{ShmHandler, ShmState},
+    },
+};
+
+use crate::app::Oblio;
+
+/// What we keep for each connected app.
+#[derive(Default)]
+pub struct ClientState {
+    compositor: CompositorClientState,
+}
+impl ClientData for ClientState {}
+
+impl CompositorHandler for Oblio {
+    fn compositor_state(&mut self) -> &mut CompositorState {
+        &mut self.wayland.compositor
+    }
+
+    fn client_compositor_state<'a>(&self, client: &'a Client) -> &'a CompositorClientState {
+        &client.get_data::<ClientState>().expect("every app gets one when it connects").compositor
+    }
+
+    /// An app has a new picture ready.
+    fn commit(&mut self, surface: &WlSurface) {
+        on_commit_buffer_handler::<Self>(surface);
+        self.changed = true;
+    }
+}
+delegate_compositor!(Oblio);
+
+impl BufferHandler for Oblio {
+    fn buffer_destroyed(&mut self, _buffer: &WlBuffer) {}
+}
+
+impl ShmHandler for Oblio {
+    fn shm_state(&self) -> &ShmState {
+        &self.wayland.shm
+    }
+}
+delegate_shm!(Oblio);
