@@ -24,9 +24,10 @@ impl Oblio {
         self.let_go();
     }
 
-    /// A window you're dragging would jump back to the mouse.
+    /// A window you're dragging would jump back to the mouse, and a menu would be in the wrong place.
     fn let_go(&mut self) {
         self.mouse.held = None;
+        self.close_menu();
         self.world_changed();
     }
 }

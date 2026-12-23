@@ -1,6 +1,9 @@
 use std::time::Duration;
 
-use smithay::{desktop::utils::send_frames_surface_tree, input::pointer::CursorImageStatus};
+use smithay::{
+    desktop::utils::send_frames_surface_tree, input::pointer::CursorImageStatus,
+    reexports::wayland_server::protocol::wl_surface::WlSurface,
+};
 
 use super::{AppWindow, Oblio};
 use crate::screen::{Border, Picture};
@@ -30,15 +33,24 @@ impl Oblio {
             fit: self.fit(window)?,
             border,
             bar: self.title_bar(window),
+            popups: self.popups(window),
         })
+    }
+
+    /// Everything apps draw that you can see now: their windows and popups.
+    pub fn surfaces(&self) -> Vec<WlSurface> {
+        let of = |window: &AppWindow| {
+            let popups = self.popups(window).into_iter().map(|(popup, _)| popup);
+            popups.chain([window.surface.wl_surface().clone()]).collect::<Vec<_>>()
+        };
+        self.visible().into_iter().flat_map(of).collect()
     }
 
     /// The apps you can see may draw their next picture.
     pub fn tell_apps_drawn(&self, time: Duration) {
         let output = &self.wayland.output;
-        let windows = self.visible().into_iter().map(|window| window.surface.wl_surface().clone());
         let cursor = if let CursorImageStatus::Surface(surface) = self.cursor_status() { Some(surface) } else { None };
-        for surface in windows.chain(cursor) {
+        for surface in self.surfaces().into_iter().chain(cursor) {
             send_frames_surface_tree(&surface, output, time, None, |_, _| Some(output.clone()));
         }
     }

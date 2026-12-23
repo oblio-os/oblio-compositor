@@ -18,14 +18,18 @@ impl Oblio {
         let pointer = self.wayland.pointer.clone();
 
         // With another button still down, this one belongs to the same click.
-        if state == ButtonState::Pressed && !pointer.is_grabbed() {
+        if state == ButtonState::Pressed && self.mouse.down.is_empty() {
             self.pressed(button, serial, time);
+        }
+        self.mouse.down.retain(|down| *down != button);
+        if state == ButtonState::Pressed {
+            self.mouse.down.push(button);
         }
         let held = self.mouse.held;
         pointer.button(self, &ButtonEvent { button, state, serial, time });
         pointer.frame(self);
 
-        if state == ButtonState::Released && !pointer.is_grabbed() {
+        if self.mouse.down.is_empty() {
             self.tell_pointer(time);
             // Sliding off a button before letting go cancels it.
             if let Some(Held::Button(id, button)) = held
@@ -43,11 +47,15 @@ impl Oblio {
             Over::Edge(id, _) | Over::Bar(id, _) => Some(id),
             Over::Else => self.under_mouse().map(|(id, ..)| id),
         };
+        let alt = self.wayland.keyboard.modifier_state().alt;
+        // With a menu open, only its own app hears of a click. Any other click closes it first, and then does what it always does.
+        if self.popups.menu_of().is_some() && (alt || over != Over::Else || id != self.popups.menu_of()) {
+            self.close_menu();
+        }
         let Some(id) = id else { return };
         self.world.use_window(id);
         self.world_changed();
 
-        let alt = self.wayland.keyboard.modifier_state().alt;
         let held = match (button, over) {
             (LEFT, _) if alt => self.by_its_window(id),
             (LEFT | RIGHT, Over::Edge(_, edges)) => self.by_its_edge(id, edges),

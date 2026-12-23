@@ -92,12 +92,19 @@ impl XdgShellHandler for Oblio {
         self.changed = true;
     }
 
-    // Menus: not yet. The app is told that its menu closed, so it doesn't wait for it.
-    fn new_popup(&mut self, menu: PopupSurface, _place: PositionerState) {
-        menu.send_popup_done();
+    // Menus, tooltips and the like.
+    fn new_popup(&mut self, popup: PopupSurface, _wish: PositionerState) {
+        self.new_popup(popup);
     }
-    fn grab(&mut self, _menu: PopupSurface, _seat: WlSeat, _serial: Serial) {}
-    fn reposition_request(&mut self, _menu: PopupSurface, _place: PositionerState, _token: u32) {}
+    fn grab(&mut self, menu: PopupSurface, seat: WlSeat, serial: Serial) {
+        self.open_menu(menu, &seat, serial);
+    }
+    fn reposition_request(&mut self, popup: PopupSurface, wish: PositionerState, token: u32) {
+        self.move_popup(&popup, wish, token);
+    }
+    fn popup_destroyed(&mut self, _popup: PopupSurface) {
+        self.popup_closed();
+    }
 }
 delegate_xdg_shell!(Oblio);
 

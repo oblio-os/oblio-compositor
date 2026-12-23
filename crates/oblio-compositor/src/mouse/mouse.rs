@@ -14,6 +14,8 @@ pub struct Mouse {
     pub at: Point<f64, Logical>,
     pub over: Over,
     pub held: Option<Held>,
+    /// The buttons that are down.
+    pub down: Vec<u32>,
     /// The cursor that the app under it asked for.
     pub app_cursor: CursorImageStatus,
     /// The cursors from the theme you chose.
@@ -40,6 +42,7 @@ impl Mouse {
             at: Point::default(),
             over: Over::Else,
             held: None,
+            down: Vec::new(),
             app_cursor: CursorImageStatus::default_named(),
             cursors,
             next_look: None,

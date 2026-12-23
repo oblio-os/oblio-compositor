@@ -41,6 +41,8 @@ pub struct Picture {
     pub fit: Fit,
     pub border: Border,
     pub bar: Option<TitleBar>,
+    /// Its menus and tooltips, the one in front first, and where the picture of each starts on the screen.
+    pub popups: Vec<(WlSurface, Point<i32, Logical>)>,
 }
 
 /// A picture in its place, ready to be drawn.
@@ -48,6 +50,7 @@ struct Ready<'a> {
     parts: Vec<RescaleRenderElement<WaylandSurfaceRenderElement<GlesRenderer>>>,
     border: &'a Border,
     bar: Option<MemoryRenderBufferRenderElement<GlesRenderer>>,
+    popups: Vec<WaylandSurfaceRenderElement<GlesRenderer>>,
 }
 
 /// What we draw on. For now that's a window on the desktop we run in.
@@ -111,7 +114,7 @@ impl Screen {
             let (renderer, mut canvas) = self.window.bind()?;
             let mut frame = renderer.render(&mut canvas, size, Transform::Flipped180)?;
             frame.clear(theme.background, &[Rectangle::from_size(size)])?;
-            for Ready { parts, border, bar } in ready.iter().rev() {
+            for Ready { parts, border, bar, popups } in ready.iter().rev() {
                 self.borders.draw(&mut frame, border, size)?;
                 self.borders.cut(&mut frame, border, size);
                 for part in parts.iter().rev() {
@@ -121,6 +124,10 @@ impl Screen {
                     draw_part(&mut frame, bar)?;
                 }
                 self.borders.stop_cutting(&mut frame);
+                // A popup may stick out of its window.
+                for part in popups.iter().rev() {
+                    draw_part(&mut frame, part)?;
+                }
             }
             cursor.draw(&mut frame)?;
             let _ = frame.finish()?;
@@ -133,7 +140,7 @@ impl Screen {
     fn prepare<'a>(&mut self, theme: &Theme, pictures: &'a [Picture]) -> Result<Vec<Ready<'a>>, GlesError> {
         let renderer = self.window.renderer();
         let mut ready = Vec::new();
-        for Picture { surface, skip, fit, border, bar } in pictures {
+        for Picture { surface, skip, fit, border, bar, popups } in pictures {
             let corner = Point::from(fit.corner);
             let start = corner + Point::from(fit.start) - skip.to_physical(1);
             let parts: Vec<WaylandSurfaceRenderElement<GlesRenderer>> =
@@ -146,7 +153,12 @@ impl Screen {
                 MemoryRenderBufferRenderElement::from_buffer(renderer, corner, &picture, None, None, None, kind)
             });
             let parts = parts.into_iter().map(stretched).collect();
-            ready.push(Ready { parts, border, bar: bar.transpose()? });
+            let popup = |(popup, start): &(WlSurface, Point<i32, Logical>)| {
+                let start = start.to_physical(1);
+                render_elements_from_surface_tree(renderer, popup, start, 1.0, 1.0, Kind::Unspecified)
+            };
+            let popups = popups.iter().flat_map(popup).collect();
+            ready.push(Ready { parts, border, bar: bar.transpose()?, popups });
         }
         let windows: Vec<u64> = pictures.iter().filter_map(|picture| Some(picture.bar.as_ref()?.window)).collect();
         self.painter.keep_only(&windows);

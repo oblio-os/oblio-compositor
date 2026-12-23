@@ -13,6 +13,7 @@ use smithay::{
 use super::{AppWindow, wake};
 use crate::{
     mouse::{Cursors, Mouse},
+    popup::Popups,
     screen::Screen,
     settings::{self, CursorSettings, Settings, TitleBarSettings, WindowSettings},
     theme::{MAIN_DARK, Theme},
@@ -34,6 +35,7 @@ pub struct Oblio {
     /// What we need to talk to apps.
     pub wayland: Wayland,
     pub mouse: Mouse,
+    pub popups: Popups,
     /// Something looks different, so a new picture is needed.
     pub changed: bool,
     /// Our own window was closed.
@@ -54,6 +56,7 @@ impl Oblio {
             windows: Vec::new(),
             wayland: Wayland::new(display)?,
             mouse: Mouse::new(Cursors::new(CursorSettings::default())),
+            popups: Popups::default(),
             changed: true,
             closed: false,
             app,
@@ -93,8 +96,8 @@ impl Oblio {
                 drawn = Instant::now();
                 let cursor = oblio.cursor();
                 screen.hide_other_cursor(&cursor);
-                for window in oblio.visible() {
-                    screen.load(window.surface.wl_surface())?;
+                for surface in oblio.surfaces() {
+                    screen.load(&surface)?;
                 }
                 // The size can change any moment, so the slow work is done before we ask. Everything from here on uses this one:
                 // what we tell the apps, where things go, and what we draw on.
@@ -148,6 +151,8 @@ impl Oblio {
     fn resize(&mut self, size: Size<i32, Physical>) {
         if self.world.screen != (size.w, size.h) {
             self.world.screen = (size.w, size.h);
+            // It was made to fit the old screen.
+            self.close_menu();
             self.tell_pointer(0);
         }
         self.wayland.tell_screen_size(size);
@@ -156,6 +161,10 @@ impl Oblio {
     /// The world changed: give the keyboard and the pointer to the windows that should have them now.
     pub fn world_changed(&mut self) {
         self.changed = true;
+        // You're in another window now, so you're done with the menu.
+        if self.popups.menu_of().is_some_and(|window| self.world.keyboard() != Some(window)) {
+            return self.close_menu();
+        }
         let front = self.front().map(|window| window.surface.wl_surface().clone());
         let keyboard = self.wayland.keyboard.clone();
         keyboard.set_focus(self, front, SERIAL_COUNTER.next_serial());

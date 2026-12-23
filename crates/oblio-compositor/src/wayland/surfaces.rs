@@ -1,7 +1,7 @@
 // The pictures apps draw.
 
 use smithay::{
-    backend::renderer::utils::on_commit_buffer_handler,
+    backend::renderer::utils::{on_commit_buffer_handler, with_renderer_surface_state},
     delegate_compositor, delegate_shm,
     reexports::wayland_server::{
         Client,
@@ -35,7 +35,13 @@ impl CompositorHandler for Oblio {
 
     /// An app has a new picture ready. For a new window there's no picture yet: the app asks what it should look like.
     fn commit(&mut self, surface: &WlSurface) {
+        let size = |surface| with_renderer_surface_state(surface, |state| state.surface_size()).flatten();
+        let before = size(surface);
         on_commit_buffer_handler::<Self>(surface);
+        // A popup appeared or changed its size, maybe right under the pointer.
+        if size(surface) != before && self.popups.find(surface).is_some() {
+            self.tell_pointer(0);
+        }
         if let Some(window) = self.windows.iter_mut().find(|window| window.surface.wl_surface() == surface)
             // The window has another shape now, so something else may be under the pointer.
             && window.has_new_picture()
@@ -43,6 +49,7 @@ impl CompositorHandler for Oblio {
             self.tell_pointer(0);
         }
         self.tell_app_its_first_state(surface);
+        self.tell_popup_its_place(surface);
         // What you can't see doesn't cost a new picture.
         self.changed |= !self.is_hidden(surface);
     }

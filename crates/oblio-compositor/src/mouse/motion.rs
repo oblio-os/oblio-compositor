@@ -20,7 +20,8 @@ impl Oblio {
         let over = match self.mouse.held {
             Some(Held::Button(..)) => self.bar_under_mouse(),
             // During a click, like when you select text, you're not looking for an edge.
-            _ if pointer.is_grabbed() => Over::Else,
+            _ if !self.mouse.down.is_empty() => Over::Else,
+            _ if self.popup_under_mouse().is_some() => Over::Else,
             _ => self.edge_under_mouse().map_or_else(|| self.bar_under_mouse(), |(id, edges)| Over::Edge(id, edges)),
         };
         self.changed |= over != self.mouse.over;
