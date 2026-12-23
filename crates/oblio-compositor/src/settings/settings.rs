@@ -4,10 +4,10 @@ use oblio_world::{Sizes, TitleBars};
 use smithay::backend::renderer::Color32F;
 use toml_edit::{DocumentMut, Item, TomlError};
 
-use super::{ButtonSide, CursorSettings, TitleBarSettings, table::Table};
+use super::{ButtonSide, CursorSettings, DefaultApps, TitleBarSettings, table::Table};
 use crate::theme::{Theme, hex};
 
-/// Everything in the settings file that's for the compositor. [menu] is only for the shell.
+/// Everything in the settings file that's for the compositor. [menu], [bar] and [dock] are only for the shell.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Settings {
     pub theme: Theme,
@@ -18,6 +18,7 @@ pub struct Settings {
     pub title_bars: TitleBars,
     pub title_bar_settings: TitleBarSettings,
     pub cursor: CursorSettings,
+    pub default_apps: DefaultApps,
 }
 
 /// What's the same for every window, besides its sizes.
@@ -41,7 +42,7 @@ impl Settings {
         let file: DocumentMut = text.parse()?;
         let table = |name| Table::new(name, file.get(name));
         let (theme, windows, tiling) = (table("theme"), table("windows"), table("tiling"));
-        let (bars, cursor) = (table("title_bars"), table("cursor"));
+        let (bars, cursor, defaults) = (table("title_bars"), table("cursor"), table("defaults"));
         let default = Self::default();
 
         let (new, old) = (default.theme, &now.theme);
@@ -79,6 +80,12 @@ impl Settings {
             theme: cursor.text("theme", new.theme, &old.theme),
             size: cursor.number("size", 12..=144, new.size, old.size),
         };
+        let (new, old) = (default.default_apps, &now.default_apps);
+        let default_apps = DefaultApps {
+            terminal: defaults.text("terminal", new.terminal, &old.terminal),
+            files: defaults.text("files", new.files, &old.files),
+            browser: defaults.text("browser", new.browser, &old.browser),
+        };
         Ok(Self {
             theme,
             sizes,
@@ -86,6 +93,7 @@ impl Settings {
             title_bars: title_bars(&bars, &now.title_bars),
             title_bar_settings,
             cursor,
+            default_apps,
         })
     }
 }

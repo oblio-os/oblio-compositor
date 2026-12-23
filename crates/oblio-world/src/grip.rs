@@ -2,16 +2,17 @@ use std::collections::BTreeMap;
 
 use crate::{Edges, Place, Shape, World, tiles::Pull};
 
-/// How far you pull a maximised window before it comes loose, in pixels.
+/// How far you pull a tiled or maximised window before it comes loose, in pixels.
 const LOOSE: f64 = 8.0;
 
 /// What you hold of a window with the mouse. Only the world makes one, so there's never one for something you can't do.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Grip {
-    /// All of a floating window. The spot is where on it you hold it.
-    Window { id: u64, spot: (f64, f64) },
-    /// A maximised window. It comes loose when you really pull it, not from a click. This is where the mouse was.
-    Maximised { id: u64, mouse: (f64, f64) },
+    /// All of a floating window. The spot is where on it you hold it. A tile that you lifted is a tile again when you put it down,
+    /// and then it has its own size back for when it floats.
+    Window { id: u64, spot: (f64, f64), lifted: Option<(i32, i32)> },
+    /// A tiled or maximised window. It comes loose when you really pull it, not from a click. This is where the mouse was.
+    Fixed { id: u64, shape: Shape, mouse: (f64, f64) },
     /// Some of its edges.
     Edges {
         id: u64,
@@ -21,13 +22,15 @@ pub enum Grip {
         mouse: (f64, f64),
         /// The tiles that the room was divided between at the start. None for a floating window.
         tiles: Vec<u64>,
+        /// How many times a tile was turned or taken out by then.
+        rearranged: u32,
     },
 }
 
 impl Grip {
     pub fn window(&self) -> u64 {
         match self {
-            Self::Window { id, .. } | Self::Maximised { id, .. } | Self::Edges { id, .. } => *id,
+            Self::Window { id, .. } | Self::Fixed { id, .. } | Self::Edges { id, .. } => *id,
         }
     }
 
@@ -39,22 +42,33 @@ impl Grip {
 
 // Moving and resizing with the mouse: grab something, and drag it for as long as you hold it.
 impl World {
-    /// Only a floating window can be moved. A maximised one floats again when you pull it.
+    /// Grab a window to move it. A tiled or maximised one comes loose when you pull it. A fullscreen one stays.
     pub fn grab(&self, id: u64, mouse: (f64, f64)) -> Option<Grip> {
         let window = self.window(id)?;
         match window.drawn_shape().filter(|shape| *shape == window.shape())? {
             Shape::Normal => {
                 let place = self.place(id)?;
-                Some(Grip::Window { id, spot: (mouse.0 - f64::from(place.x), mouse.1 - f64::from(place.y)) })
+                Some(Grip::Window {
+                    id,
+                    spot: (mouse.0 - f64::from(place.x), mouse.1 - f64::from(place.y)),
+                    lifted: None,
+                })
             }
-            Shape::Maximised => Some(Grip::Maximised { id, mouse }),
-            Shape::Tiled | Shape::Fullscreen => None,
+            shape @ (Shape::Tiled | Shape::Maximised) => Some(Grip::Fixed { id, shape, mouse }),
+            Shape::Fullscreen => None,
         }
     }
 
     pub fn grab_edges(&self, id: u64, edges: Edges, mouse: (f64, f64)) -> Option<Grip> {
         let edges = edges.and(self.edges_to_pull(id))?;
-        Some(Grip::Edges { id, edges, from: self.shown(id)?, mouse, tiles: self.neighbours(id) })
+        Some(Grip::Edges {
+            id,
+            edges,
+            from: self.shown(id)?,
+            mouse,
+            tiles: self.neighbours(id),
+            rearranged: self.rearranged(id),
+        })
     }
 
     /// The edge or corner that belongs to this part of the window.
@@ -75,24 +89,27 @@ impl World {
         self.visible().contains(&id)
             && match grip {
                 Grip::Window { .. } => shape == Shape::Normal,
-                Grip::Maximised { .. } => shape == Shape::Maximised,
-                Grip::Edges { tiles, .. } => !shape.fills_the_screen() && self.neighbours(id) == *tiles,
+                Grip::Fixed { shape: grabbed, .. } => shape == *grabbed,
+                Grip::Edges { tiles, rearranged, .. } => {
+                    !shape.covers() && self.neighbours(id) == *tiles && self.rearranged(id) == *rearranged
+                }
             }
     }
 
     /// The mouse is here now, so what you hold goes along. Returns what you hold after that, which can be nothing.
     pub fn drag(&mut self, grip: Grip, mouse: (f64, f64)) -> Option<Grip> {
         if !self.is_held(&grip) {
+            self.let_go(grip, mouse);
             return None;
         }
         match &grip {
-            Grip::Window { id, spot } => self.move_window(*id, mouse, *spot),
-            Grip::Maximised { id, mouse: start } => {
+            Grip::Window { id, spot, .. } => self.move_window(*id, mouse, *spot),
+            Grip::Fixed { id, mouse: start, .. } => {
                 if (mouse.0 - start.0).hypot(mouse.1 - start.1) >= LOOSE {
                     return self.pull_loose(*id, mouse);
                 }
             }
-            Grip::Edges { id, edges, from, mouse: start, tiles } => {
+            Grip::Edges { id, edges, from, mouse: start, tiles, .. } => {
                 let by = ((mouse.0 - start.0).round() as i32, (mouse.1 - start.1).round() as i32);
                 if tiles.is_empty() {
                     self.pull_window(*id, *from, *edges, by);
@@ -104,8 +121,24 @@ impl World {
         Some(grip)
     }
 
+    /// You hold it no longer. Only a tile that you lifted cares: it gets half of the tile under the mouse.
+    pub fn let_go(&mut self, grip: Grip, mouse: (f64, f64)) {
+        let Grip::Window { id, lifted: Some((width, height)), .. } = grip else { return };
+        let Some(window) = self.window_mut(id) else { return };
+        window.floats_at = Place { width, height, ..window.floats_at };
+        if !window.tiled {
+            self.tile_at(id, (mouse.0.round() as i32, mouse.1.round() as i32));
+        }
+    }
+
     fn neighbours(&self, id: u64) -> Vec<u64> {
         if self.shape(id) == Shape::Tiled { self.tiled_with(id) } else { Vec::new() }
+    }
+
+    /// How many times a tile was turned or taken out on this window's desktop. For a floating window that doesn't matter.
+    fn rearranged(&self, id: u64) -> u32 {
+        let desktop = self.desktop_of(id).filter(|_| self.shape(id) == Shape::Tiled);
+        desktop.and_then(|desktop| self.desktops.get(&desktop)).map_or(0, |desktop| desktop.tiles.rearranged())
     }
 
     /// This spot of the window is under the mouse.
@@ -122,24 +155,29 @@ impl World {
         }
     }
 
-    /// A maximised window gets its own size back, right under the mouse. You hold the same part of it as before, so a title bar
-    /// stays in your hand. A tiled one goes back to its tile, and out of your hand.
+    /// A tile keeps its size and hangs around the mouse. Another window gets its own size back, and you hold the same part of it as
+    /// before: a title bar stays in your hand.
     fn pull_loose(&mut self, id: u64, mouse: (f64, f64)) -> Option<Grip> {
+        let (room, own) = (self.place(id)?, self.window(id)?.floats_at);
         self.maximise(id, false);
-        if self.shape(id) != Shape::Normal {
-            return None;
-        }
-        let (room, own) = (self.room, self.window(id)?.floats_at);
-        let along = |mouse: f64, start: i32, length: i32, size: i32| {
-            (mouse - f64::from(start)) * f64::from(size) / f64::from(length.max(1))
+        let grip = if self.window(id)?.tiled {
+            let tile = self.tile(id)?;
+            self.untile(id);
+            self.window_mut(id)?.floats_at = tile;
+            let spot = (f64::from(tile.width) / 2.0, f64::from(tile.height) / 2.0);
+            Grip::Window { id, spot, lifted: Some((own.width, own.height)) }
+        } else {
+            let along = |mouse: f64, start: i32, length: i32, size: i32| {
+                (mouse - f64::from(start)) * f64::from(size) / f64::from(length.max(1))
+            };
+            let spot = (along(mouse.0, room.x, room.width, own.width), along(mouse.1, room.y, room.height, own.height));
+            Grip::Window { id, spot, lifted: None }
         };
-        let spot = (along(mouse.0, room.x, room.width, own.width), along(mouse.1, room.y, room.height, own.height));
-        self.move_window(id, mouse, spot);
-        Some(Grip::Window { id, spot })
+        self.drag(grip, mouse)
     }
 
     fn pull_window(&mut self, id: u64, from: Place, edges: Edges, by: (i32, i32)) {
-        let place = from.pulled(edges, by, self.smallest(id), self.room);
+        let place = from.pulled(edges, by, self.smallest(id), self.window_space);
         if let Some(window) = self.window_mut(id) {
             (window.floats_at, window.pulled) = (place, edges);
         }

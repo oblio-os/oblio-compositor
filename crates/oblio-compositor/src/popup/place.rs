@@ -46,7 +46,7 @@ impl Oblio {
         let Some(corner) = self.corner(&owner) else { return };
         // A window's menu would be behind a bar, so it stays out of that room.
         let room = match owner {
-            Owner::Window(id) if self.world.shape(id) != Shape::Fullscreen => self.world.room(),
+            Owner::Window(id) if self.world.shape(id) != Shape::Fullscreen => self.world.window_space(),
             _ => self.world.screen(),
         };
         // The positioner counts from what the popup belongs to.

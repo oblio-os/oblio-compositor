@@ -1,4 +1,7 @@
-use smithay::{reexports::wayland_server::protocol::wl_surface::WlSurface, wayland::shell::xdg::ToplevelSurface};
+use smithay::{
+    reexports::wayland_server::protocol::wl_surface::WlSurface,
+    wayland::{compositor::add_pre_commit_hook, shell::xdg::ToplevelSurface},
+};
 
 use super::AppWindow;
 use crate::app::{Oblio, Owner};
@@ -18,14 +21,15 @@ impl Oblio {
         self.windows.iter_mut().find(|window| window.surface() == surface)
     }
 
-    /// The window in use: the one in front, unless you're typing in something else, like a launcher.
+    /// The window in use: the one you used last, unless you're typing in something else, like a launcher.
     pub fn in_use(&self) -> Option<u64> {
-        self.world.front().filter(|_| self.keyboard_layer().is_none())
+        self.world.last_used().filter(|_| self.keyboard_layer().is_none())
     }
 
     /// An app opened a window. What it should look like, the app hears when it asks.
     pub fn new_window(&mut self, toplevel: ToplevelSurface) {
-        self.windows.push(AppWindow::new(self.world.open(), toplevel));
+        add_pre_commit_hook::<Self, _>(toplevel.wl_surface(), |oblio, _, surface| oblio.window_draws(surface));
+        self.windows.push(AppWindow::new(self.world.open(self.mouse.at.into()), toplevel));
         self.leave_layers();
         self.world_changed();
     }
@@ -34,6 +38,7 @@ impl Oblio {
         if let Some(id) = self.window_of(surface).map(|window| window.id) {
             self.windows.retain(|window| window.id != id);
             self.world.close(id);
+            self.stop_waiting(id);
             self.world_changed();
         }
     }
@@ -50,9 +55,9 @@ impl Oblio {
         let Some(Owner::Window(id)) = self.owner(surface) else { return };
         let Some(window) = self.windows.iter_mut().find(|window| window.id == id) else { return };
         if window.surface() == surface {
-            window.agreement.has_new_picture();
+            window.agreement.picture_shows();
         }
-        // The others make room for what the app has really drawn, and not for what we asked it. So the world has to know.
+        // Where a window is follows what its app has really drawn, and not what we asked it. So the world has to know.
         if self.world.learn(id, window.needs(), window.drawn()) {
             self.look_again();
         }

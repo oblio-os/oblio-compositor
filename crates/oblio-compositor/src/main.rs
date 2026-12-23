@@ -1,8 +1,11 @@
 //! The compositor. For now it runs inside a normal window.
 //!
-//!     cargo run -p oblio-compositor -- konsole
+//!     oblio-compositor [PROGRAM [ARGUMENTS]]
+//!
+//! It starts this program first, like the shell.
 
 mod app;
+mod apps;
 mod input;
 mod layer;
 mod mouse;
@@ -14,11 +17,16 @@ mod title_bar;
 mod wayland;
 mod window;
 
-use std::process::ExitCode;
+use std::process::{Command, ExitCode};
 
 fn main() -> ExitCode {
-    let app = std::env::args().nth(1).ok_or("which app should I open? for example: oblio-compositor konsole".into());
-    match app.and_then(app::Oblio::run) {
+    let mut arguments = std::env::args_os().skip(1);
+    let first = arguments.next().map(|program| {
+        let mut first = Command::new(program);
+        first.args(arguments);
+        first
+    });
+    match app::Oblio::run(first) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("oblio-compositor: {error}");

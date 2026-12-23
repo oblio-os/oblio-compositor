@@ -16,13 +16,13 @@ struct Now {
     deal: Deal,
     in_use: bool,
     resizing: bool,
-    visible: bool,
+    awake: bool,
 }
 
 impl Oblio {
     /// Tell the apps what changed. An app that hasn't answered yet gets the newest state later, instead of a pile of old ones.
     pub fn tell_apps_their_state(&mut self) {
-        let (visible, in_use, resizing) = (self.world.visible(), self.in_use(), self.resizing());
+        let (awake, in_use, resizing) = (self.world.awake(), self.in_use(), self.resizing());
         let mut news = false;
         for window in &mut self.windows {
             let id = window.id;
@@ -31,8 +31,12 @@ impl Oblio {
             }
             let Some(deal) = self.world.deal(id) else { continue };
             let (in_use, resizing) = (in_use == Some(id), resizing == Some(id));
-            window.tell(Now { deal, in_use, resizing, visible: visible.contains(&id) });
-            // An app that had nothing to change needn't draw again.
+            let nothing_to_draw = window.tell(Now { deal, in_use, resizing, awake: awake.contains(&id) });
+            if nothing_to_draw && self.world.has_ready(id, deal) {
+                self.changed |= self.together.wait_without_picture(id, deal);
+            } else if nothing_to_draw {
+                window.agreement.keep_picture_for(deal);
+            }
             news |= self.world.learn(id, window.needs(), window.drawn());
         }
         if news {
@@ -48,13 +52,14 @@ impl Oblio {
             && let Some(deal) = self.world.deal(window.id)
         {
             window.wants_answer = true;
-            window.tell(Now { deal, in_use: in_use == Some(window.id), resizing: false, visible: true });
+            window.tell(Now { deal, in_use: in_use == Some(window.id), resizing: false, awake: true });
         }
     }
 }
 
 impl AppWindow {
-    fn tell(&mut self, now: Now) {
+    /// Returns whether the app has nothing to draw for it.
+    fn tell(&mut self, now: Now) -> bool {
         self.toplevel.with_pending_state(|state| {
             state.size = Some(now.deal.room.into());
             let shape = now.deal.frame.shape;
@@ -63,8 +68,8 @@ impl AppWindow {
                 (State::Resizing, now.resizing),
                 (State::Maximized, shape == Shape::Maximised),
                 (State::Fullscreen, shape == Shape::Fullscreen),
-                // Nobody sees it, so the app needn't draw.
-                (State::Suspended, !now.visible),
+                // Nobody sees it and it's up to date, so the app needn't draw.
+                (State::Suspended, !now.awake),
             ];
             for (what, is) in about.into_iter().chain(TAKEN.map(|side| (side, true))) {
                 if is {
@@ -79,6 +84,6 @@ impl AppWindow {
         } else {
             self.toplevel.send_pending_configure()
         };
-        self.agreement.ask(message, now.deal);
+        self.agreement.ask(message, now.deal)
     }
 }

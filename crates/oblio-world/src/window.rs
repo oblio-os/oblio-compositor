@@ -1,4 +1,4 @@
-use crate::{Drawn, Edges, Place, Shape};
+use crate::{Deal, Drawn, Edges, Place, Shape};
 
 /// What the world knows about a window.
 pub(crate) struct Window {
@@ -11,6 +11,10 @@ pub(crate) struct Window {
     pub needs: (i32, i32),
     /// Nothing until its app has drawn something.
     pub drawn: Option<Drawn>,
+    /// Its app has a new picture for this, and it waits until others are ready too.
+    pub ready: Option<Deal>,
+    /// Others waited for its app in vain. They don't wait again until it draws.
+    pub late: bool,
     /// The desktop it's on: 1, 2, 3...
     pub desktop: u64,
     /// Its place and size when it floats. It's kept while the window is tiled, maximised or fullscreen.
@@ -40,13 +44,8 @@ impl Window {
         self.drawn.map(|drawn| drawn.deal.frame.shape)
     }
 
-    /// Others only make room when its app has drawn it as a tile, and take it back when it's drawn as something else. So you
-    /// never see an empty hole. What's behind a window that fills the screen, you don't see at all.
+    /// Does it take room from the other tiles? A new one only does when there's something to see of it.
     pub fn fills_its_tile(&self) -> bool {
-        match self.drawn_shape() {
-            None | Some(Shape::Normal) => false,
-            Some(Shape::Tiled) => true,
-            Some(Shape::Maximised | Shape::Fullscreen) => self.tiled,
-        }
+        self.tiled && (self.drawn.is_some() || self.ready.is_some())
     }
 }

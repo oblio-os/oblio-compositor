@@ -1,6 +1,11 @@
 use std::{collections::BTreeMap, mem};
 
-use crate::{Drawn, Edges, Place, Shape, Sizes, TitleBars, desktop::Desktop, window::Window};
+use crate::{
+    Drawn, Edges, Place, Shape, Sizes, TitleBars,
+    desktop::Desktop,
+    together::{Change, TilePlaces},
+    window::Window,
+};
 
 /// Everything the desktop is made of. You ask it something, or tell it what happened. A window number that isn't open does
 /// nothing.
@@ -17,10 +22,14 @@ pub struct World {
     pub(crate) desktop: u64,
     /// What each desktop remembers. One that isn't here yet is empty.
     pub(crate) desktops: BTreeMap<u64, Desktop>,
+    /// The tiles as you see them now.
+    pub(crate) tiles_shown: TilePlaces,
+    /// What they're changing into, while that's going on.
+    pub(crate) change: Option<Change>,
     /// The width and height of the screen.
     pub(crate) screen: (i32, i32),
     /// The part of it that panels leave for windows.
-    pub(crate) room: Place,
+    pub(crate) window_space: Place,
 }
 
 // The windows and the desktops.
@@ -36,13 +45,17 @@ impl World {
             minimised: Vec::new(),
             desktop: 1,
             desktops: BTreeMap::new(),
+            tiles_shown: BTreeMap::new(),
+            change: None,
             screen,
-            room: Place { x: 0, y: 0, width: screen.0, height: screen.1 },
+            window_space: Place { x: 0, y: 0, width: screen.0, height: screen.1 },
         }
     }
 
-    /// Open a window on this desktop, and get its number. It's tiled or it floats, whichever this desktop does with new windows.
-    pub fn open(&mut self) -> u64 {
+    /// Open a window on this desktop, where the mouse is, and get its number. It's tiled or it floats, whichever this desktop does
+    /// with new windows.
+    pub fn open(&mut self, mouse: (f64, f64)) -> u64 {
+        let mouse = (mouse.0.round() as i32, mouse.1.round() as i32);
         let id = self.next_id;
         self.next_id += 1;
         self.windows.push(Window {
@@ -52,17 +65,19 @@ impl World {
             draws_its_own_bar: true,
             needs: (0, 0),
             drawn: None,
+            ready: None,
+            late: false,
             desktop: self.desktop,
-            floats_at: self.new_place(),
+            floats_at: self.new_place(mouse),
             pulled: Edges::default(),
             tiled: false,
             maximised: false,
             fullscreen: false,
         });
-        self.recent.push(id);
         if self.desktops.get(&self.desktop).is_some_and(|desktop| desktop.tiles_new_windows) {
-            self.switch_tiled(id);
+            self.tile_new_window(id, mouse);
         }
+        self.use_window(id);
         id
     }
 
@@ -74,14 +89,15 @@ impl World {
         self.minimised.retain(|away| *away != id);
     }
 
-    /// Use this window: it comes in front of every other. If it's minimised it comes back, and if it's on another desktop, we go
-    /// there.
+    /// Use this window: it comes in front of the others like it. If it's minimised it comes back, and if it's on another desktop,
+    /// we go there.
     pub fn use_window(&mut self, id: u64) {
         if let Some(desktop) = self.desktop_of(id) {
             self.desktop = desktop;
             self.recent.retain(|used| *used != id);
             self.recent.push(id);
             self.minimised.retain(|away| *away != id);
+            self.make_way(desktop);
         }
     }
 
@@ -125,27 +141,42 @@ impl World {
         self.window(id).map(|window| window.desktop)
     }
 
-    /// The windows on this desktop that aren't minimised, the one in front first.
+    /// The windows on this desktop that aren't minimised, the one you used last first.
     pub fn on_screen(&self) -> Vec<u64> {
         let here = |id: &u64| self.desktop_of(*id) == Some(self.desktop) && !self.is_minimised(*id);
         self.recent.iter().rev().copied().filter(here).collect()
     }
 
-    /// The one of them in front, if there is any. That's also the last one you used.
-    pub fn front(&self) -> Option<u64> {
+    /// The one you used last, if there is any. That's the one in use.
+    pub fn last_used(&self) -> Option<u64> {
         self.on_screen().first().copied()
     }
 
-    /// The ones you can see. Behind a window that fills the screen, nobody has to draw. That starts when its app has drawn it that
-    /// big, not when we ask it to.
+    /// The ones you can see, the one in front first. What kind of place they have says who that is, and of the same kind the one you
+    /// used last. What you see of a window decides, until its app has drawn the next shape. Only one that covers others steps back
+    /// at once, or a slow app would hide what you use.
     pub fn visible(&self) -> Vec<u64> {
+        let seen = |id: &u64| self.window(*id).and_then(Window::drawn_shape).unwrap_or(self.shape(*id));
+        let depth = |id: &u64| {
+            let (seen, next) = (seen(id), self.shape(*id));
+            if seen.covers() { seen.depth().max(next.depth()) } else { seen.depth() }
+        };
         let mut windows = self.on_screen();
-        let covers =
-            |id: &u64| self.window(*id).and_then(Window::drawn_shape).is_some_and(|shape| shape.fills_the_screen());
-        if let Some(front) = windows.iter().position(covers) {
+        windows.sort_by_key(depth);
+        if let Some(front) = windows.iter().position(|id| seen(id).covers() && self.shape(*id).covers()) {
             windows.truncate(front + 1);
         }
         windows
+    }
+
+    /// The ones whose app should draw. One that you can't see rests, but first it draws what it should: then it's right when you
+    /// see it again.
+    pub fn awake(&self) -> Vec<u64> {
+        let visible = self.visible();
+        let should_draw = |window: &&Window| {
+            visible.contains(&window.id) || window.drawn.map(|drawn| drawn.deal) != self.deal(window.id)
+        };
+        self.windows().iter().filter(should_draw).map(|window| window.id).collect()
     }
 
     /// Do you see a fullscreen window now? Then panels are behind it too.
@@ -170,7 +201,16 @@ impl World {
     /// What an app said with its last picture: the smallest size it can still use, and what you see now, if it drew anything.
     /// Returns whether that's news.
     pub fn learn(&mut self, id: u64, needs: (i32, i32), drawn: Option<Drawn>) -> bool {
+        let space = self.window_space;
         let Some(window) = self.window_mut(id) else { return false };
+        // Its first picture can have another size than we thought. Then it's still around the same middle.
+        if let (None, Some(Drawn { deal, size })) = (window.drawn, drawn)
+            && deal.frame.shape == Shape::Normal
+        {
+            let (width, height) = deal.frame.around(size);
+            let middle = window.floats_at.middle();
+            window.floats_at = Place { width, height, ..window.floats_at }.around(middle).within(space);
+        }
         let before = (mem::replace(&mut window.needs, needs), mem::replace(&mut window.drawn, drawn));
         before != (needs, drawn)
     }

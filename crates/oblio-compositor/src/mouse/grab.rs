@@ -33,8 +33,7 @@ impl PointerGrab<Oblio> for OurClick {
     }
 
     fn unset(&mut self, oblio: &mut Oblio) {
-        oblio.mouse.held = None;
-        oblio.changed = true;
+        oblio.let_go();
     }
 
     fn start_data(&self) -> &GrabStartData<Oblio> {

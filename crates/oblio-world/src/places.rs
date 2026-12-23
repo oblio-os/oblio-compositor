@@ -3,13 +3,21 @@ use crate::{Deal, Drawn, Edges, Fit, Frame, Panel, Place, Shape, World, panel, t
 /// No window gets smaller than this, or you couldn't grab it any more.
 const SMALLEST: (i32, i32) = (160, 100);
 
+/// How far the next new window is from one in the same place, and after how many it starts over.
+const STEP: i32 = 30;
+const STEPS: i32 = 6;
+
 // Where everything is, in pixels.
 impl World {
     /// The screen has this size, and these panels are on it. Returns where each of them goes.
     pub fn arrange(&mut self, screen: (i32, i32), panels: &[Panel]) -> Vec<Place> {
+        let other_screen = self.screen != screen;
         self.screen = screen;
-        let (places, room) = panel::arrange(self.screen(), panels);
-        self.room = room;
+        let (places, left) = panel::arrange(self.screen(), panels);
+        self.window_space = left;
+        if other_screen {
+            self.change_at_once();
+        }
         places
     }
 
@@ -18,18 +26,23 @@ impl World {
         Place { x: 0, y: 0, width: self.screen.0, height: self.screen.1 }
     }
 
-    /// The part of the screen that panels leave for windows.
-    pub fn room(&self) -> Place {
-        self.room
+    /// Where windows can be: the part of the screen that bars and docks leave.
+    pub fn window_space(&self) -> Place {
+        self.window_space
     }
 
-    /// In the middle, 60% x 65% of the room. Each next one a little lower and to the right, starting over after six.
-    pub(crate) fn new_place(&self) -> Place {
-        let room = self.room;
-        let (width, height) = (room.width * 60 / 100, room.height * 65 / 100);
-        let step = 30 * (self.on_screen().len() % 6) as i32;
-        let (x, y) = (room.x + (room.width - width) / 2 + step, room.y + (room.height - height) / 2 + step);
-        Place { x, y, width, height }
+    /// Around the mouse, 60% x 65% of the window space, and all of it inside. If another window is exactly there, it's a step
+    /// further, to the side with more room.
+    pub(crate) fn new_place(&self, mouse: (i32, i32)) -> Place {
+        let (space, middle) = (self.window_space, self.window_space.middle());
+        let size = Place { x: 0, y: 0, width: space.width * 60 / 100, height: space.height * 65 / 100 };
+        let first = size.around(mouse).within(space);
+        let step = |mouse: i32, middle: i32| if mouse > middle { -STEP } else { STEP };
+        let (right, down) = (step(mouse.0, middle.0), step(mouse.1, middle.1));
+        let places = (0..STEPS).map(|n| Place { x: first.x + n * right, y: first.y + n * down, ..first });
+        let floating = self.on_screen().into_iter().filter_map(|id| self.window(id)).filter(|window| !window.tiled);
+        let taken: Vec<(i32, i32)> = floating.map(|window| (window.floats_at.x, window.floats_at.y)).collect();
+        places.into_iter().find(|place| !taken.contains(&(place.x, place.y))).unwrap_or(first)
     }
 
     /// Where a window should be, in the shape it should have. On a smaller screen that can differ from its real place, which is
@@ -39,12 +52,17 @@ impl World {
         Some(self.place_in(window, window.shape()))
     }
 
-    /// Where you see a window now: in the shape its app drew last. A floating window has the size that its app drew. Any other
+    /// Where you see a window now, if you see it: in the shape its app drew last. A floating window has the size that its app drew. Any other
     /// window fills its place, whatever its app drew.
     pub fn shown(&self, id: u64) -> Option<Place> {
         let window = self.window(id)?;
         let Drawn { deal: Deal { frame, .. }, size } = window.drawn?;
-        let place = self.place_in(window, frame.shape);
+        let place = match frame.shape {
+            // Without a tile its app is late: it floats already, and has to draw for that.
+            Shape::Tiled if window.tiled => self.tile_shown(id)?,
+            Shape::Tiled => self.tile_shown(id).unwrap_or_else(|| self.floating(window)),
+            shape => self.place_in(window, shape),
+        };
         let follows = frame.shape.has_its_own_size();
         Some(if follows { place.with_size(frame.around(size), window.pulled) } else { place })
     }
@@ -54,20 +72,20 @@ impl World {
         match shape {
             Shape::Normal => self.floating(window),
             Shape::Tiled => self.tile(window.id).unwrap_or_else(|| self.floating(window)),
-            Shape::Maximised => self.room,
+            Shape::Maximised => self.tiled_room(),
             Shape::Fullscreen => self.screen(),
         }
     }
 
     /// Where a window floats: moved over when you couldn't reach enough of it. What counts for that is the size its app drew.
-    fn floating(&self, window: &Window) -> Place {
+    pub(crate) fn floating(&self, window: &Window) -> Place {
         let place = window.floats_at;
         let size = match window.drawn {
             Some(drawn) if drawn.deal.frame.shape.has_its_own_size() => drawn.deal.frame.around(drawn.size),
             _ => (place.width, place.height),
         };
         let real = place.with_size(size, window.pulled);
-        let reachable = real.reachable(self.room);
+        let reachable = real.reachable(self.window_space);
         Place { x: place.x + reachable.x - real.x, y: place.y + reachable.y - real.y, ..place }
     }
 
@@ -77,8 +95,13 @@ impl World {
         tiles.place(id, self.tiled_space(&self.tiled_with(id)))
     }
 
+    /// Where the tiles are, all together.
+    pub(crate) fn tiled_room(&self) -> Place {
+        self.window_space.inside(self.sizes.outer_gap)
+    }
+
     pub(crate) fn tiled_space<'a>(&self, windows: &'a [u64]) -> Space<'a> {
-        Space { room: self.room.inside(self.sizes.outer_gap), gap: self.sizes.inner_gap, windows }
+        Space { room: self.tiled_room(), gap: self.sizes.inner_gap, windows }
     }
 
     /// The tiled windows that take room on the desktop of this one, and this one itself: also when it doesn't yet, its tile has
@@ -86,14 +109,17 @@ impl World {
     pub(crate) fn tiled_with(&self, id: u64) -> Vec<u64> {
         let desktop = self.desktop_of(id);
         let takes_room = |window: &&Window| {
-            window.id == id
-                || (Some(window.desktop) == desktop && window.fills_its_tile() && !self.is_minimised(window.id))
+            let fills = window.fills_its_tile() && !self.is_minimised(window.id);
+            window.id == id || (fills && Some(window.desktop) == desktop)
         };
         self.windows().iter().filter(takes_room).map(|window| window.id).collect()
     }
 
     /// What a window's app should draw for.
     pub fn deal(&self, id: u64) -> Option<Deal> {
+        if let Some(deal) = self.change.as_ref().and_then(|change| change.deals.get(&id)) {
+            return Some(*deal);
+        }
         let window = self.window(id)?;
         let frame = self.frame(window);
         let room = frame.room(self.place(id)?, window.needs);

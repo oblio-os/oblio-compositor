@@ -13,15 +13,18 @@ fn a_window_around_an_app_leaves_exactly_that_room() {
 }
 
 #[test]
-fn a_window_that_fills_the_screen_does_so_whatever_its_app_drew() {
+fn a_maximised_or_fullscreen_window_fills_its_room_whatever_its_app_drew() {
     let mut world = World::new();
     let id = open(&mut world);
-    for change in [World::maximise, World::fullscreen] {
+    // A maximised one stays as far from the edge as the tiles do.
+    for (change, edge) in
+        [(World::maximise as fn(&mut World, u64, bool), world.sizes.outer_gap), (World::fullscreen, 0)]
+    {
         change(&mut world, id, true);
         for screen in [(1280, 800), (700, 450), (2560, 1440)] {
             world.arrange(screen, &[]);
             draw_in(&mut world, id, (1276, 764));
-            assert_eq!(world.shown(id), Some(Place { x: 0, y: 0, width: screen.0, height: screen.1 }));
+            assert_eq!(world.shown(id), Some(world.screen().inside(edge)));
         }
     }
 }

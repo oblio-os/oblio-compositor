@@ -64,12 +64,27 @@ fn a_line_between_tiles_is_out_of_your_hand_when_the_tiles_change() {
     let grip = world.grab_edges(2, LEFT, HERE).unwrap();
     let grip = world.drag(grip, (600.0, 300.0)).unwrap();
     // It only counts once the others make room.
-    world.open();
+    world.open(MIDDLE);
     assert!(world.is_held(&grip));
     draw(&mut world);
     let before = [1, 2, 3].map(|id| world.place(id));
     assert_eq!(world.drag(grip, (601.0, 300.0)), None);
     assert_eq!([1, 2, 3].map(|id| world.place(id)), before);
+}
+
+#[test]
+fn a_line_that_turns_is_out_of_your_hand() {
+    // 1 | (2 / (3 | 4)): 4 has a line on its left, and still has one when its pair turns. But that's another line.
+    let mut world = world();
+    world.switch_mode();
+    for _ in 0..4 {
+        open(&mut world);
+    }
+    let grip = world.grab_edges(4, LEFT, HERE).unwrap();
+    world.turn_split(4);
+    draw(&mut world);
+    assert!(world.edges_to_pull(4).left);
+    assert_eq!(world.drag(grip, (600.0, 300.0)), None);
 }
 
 #[test]

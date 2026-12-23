@@ -1,16 +1,22 @@
 use std::{collections::BTreeMap, mem};
 
-use crate::{Edges, Place};
+use crate::{Edges, Place, Side};
 
 /// How the tiled windows of a desktop divide the room between them. A window keeps its tile while it takes no room, like when
-/// it's minimised or floats for a while. So it always comes back to the same spot.
+/// it's minimised. So it comes back to the same spot.
 #[derive(Debug, Default)]
-pub(crate) struct Tiles(Option<Tile>);
+pub(crate) struct Tiles {
+    all: Option<Tile>,
+    /// The windows in it, the one that has been a tile the longest first.
+    order: Vec<u64>,
+    /// How many times a tile was turned or taken out.
+    rearranged: u32,
+}
 
 #[derive(Debug)]
 enum Tile {
     Window(u64),
-    /// Two tiles next to each other, or one above the other. That never changes by itself.
+    /// Two tiles next to each other, or one above the other. That only changes when you turn them.
     Pair {
         side_by_side: bool,
         /// How much of the room is for the first one: 0.5 is half.
@@ -44,10 +50,12 @@ pub(crate) struct Pull {
 }
 
 impl Tiles {
-    /// Give a window the right or lower half of the tile next to it, or of everything. One that has a tile keeps that.
-    pub fn add(&mut self, id: u64, next_to: Option<u64>, side_by_side: bool) {
-        let Some(all) = &mut self.0 else {
-            self.0 = Some(Tile::Window(id));
+    /// Give a window half of the tile next to it, or of everything: the first half is the left or upper one. One that has a tile
+    /// keeps that.
+    pub fn add(&mut self, id: u64, next_to: Option<u64>, side_by_side: bool, first: bool) {
+        let Some(all) = &mut self.all else {
+            self.all = Some(Tile::Window(id));
+            self.order.push(id);
             return;
         };
         if all.has(&[id]) {
@@ -59,28 +67,56 @@ impl Tiles {
         };
         if let Some(tile) = tile {
             let old = mem::replace(tile, Tile::Window(id));
-            *tile = Tile::Pair { side_by_side, share: 0.5, both: Box::new([old, Tile::Window(id)]) };
+            let new = Tile::Window(id);
+            let both = Box::new(if first { [new, old] } else { [old, new] });
+            *tile = Tile::Pair { side_by_side, share: 0.5, both };
+            self.order.push(id);
         }
     }
 
     /// A window is gone. The tile next to it gets its room.
     pub fn remove(&mut self, id: u64) {
-        self.0 = self.0.take().and_then(|all| all.without(id));
+        if self.order.contains(&id) {
+            self.order.retain(|other| *other != id);
+            self.all = self.all.take().and_then(|all| all.without(id));
+            self.rearranged += 1;
+        }
+    }
+
+    /// Turn the pair that a window is in: next to each other becomes one above the other, or back. The shares stay.
+    pub fn turn(&mut self, id: u64, windows: &[u64]) {
+        if self.all.as_mut().is_some_and(|all| all.turn(id, windows)) {
+            self.rearranged += 1;
+        }
+    }
+
+    /// Another number means that a line between the same windows can be another line now.
+    pub fn rearranged(&self) -> u32 {
+        self.rearranged
+    }
+
+    pub fn oldest_first(&self) -> impl Iterator<Item = u64> {
+        self.order.iter().copied()
+    }
+
+    /// The window that this one shares a tile with, and on which side of it that is. Nothing if that's a group.
+    pub fn partner(&self, id: u64, windows: &[u64]) -> Option<(u64, Side)> {
+        self.all.as_ref()?.partner(id, windows)
     }
 
     pub fn place(&self, id: u64, space: Space) -> Option<Place> {
-        self.0.as_ref()?.place(id, space)
+        self.all.as_ref()?.place(id, space)
     }
 
     /// The edges of a window's tile with another tile behind them. Only those can be pulled.
     pub fn shared_edges(&self, id: u64, windows: &[u64]) -> Edges {
-        self.0.as_ref().and_then(|all| all.shared_edges(id, windows)).unwrap_or_default()
+        self.all.as_ref().and_then(|all| all.shared_edges(id, windows)).unwrap_or_default()
     }
 
     /// Move the line between two tiles. What's on one side of it grows, and the other side shrinks, but no window gets smaller
     /// than its smallest size.
     pub fn pull(&mut self, pull: Pull, space: Space, smallest: &Smallest) {
-        if let Some(all) = &mut self.0 {
+        if let Some(all) = &mut self.all {
             all.pull(pull, space, smallest);
         }
     }
@@ -145,6 +181,37 @@ impl Tile {
             }
         }
         Some(edges)
+    }
+
+    fn partner(&self, id: u64, windows: &[u64]) -> Option<(u64, Side)> {
+        let Self::Pair { side_by_side, both, .. } = self else { return None };
+        let [first, second] = &**both;
+        let (tile, other, side) = match (first.has(&[id]), side_by_side) {
+            (true, true) => (first, second, Side::Right),
+            (true, false) => (first, second, Side::Bottom),
+            (false, true) => (second, first, Side::Left),
+            (false, false) => (second, first, Side::Top),
+        };
+        // The smallest pair that you see counts, like for turning.
+        let alone = !windows.iter().any(|window| *window != id && tile.has(&[*window]));
+        if !alone || !other.has(windows) {
+            return tile.partner(id, windows);
+        }
+        let mut others = windows.iter().filter(|window| other.has(&[**window]));
+        others.next().filter(|_| others.next().is_none()).map(|other| (*other, side))
+    }
+
+    /// Returns whether the pair was in here. It's the smallest one that you see: next to a minimised window, nothing would turn.
+    fn turn(&mut self, id: u64, windows: &[u64]) -> bool {
+        let Self::Pair { side_by_side, both, .. } = self else { return false };
+        let [first, second] = &mut **both;
+        let (tile, other) = if first.has(&[id]) { (first, second) } else { (second, first) };
+        if tile.turn(id, windows) {
+            return true;
+        }
+        let found = tile.has(&[id]) && other.has(windows);
+        *side_by_side ^= found;
+        found
     }
 
     /// Returns whether the line was in here. The one nearest to the window counts, so we look in the smallest tiles first.

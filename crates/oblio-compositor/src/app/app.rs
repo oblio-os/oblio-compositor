@@ -1,4 +1,4 @@
-use std::{error::Error, process::Command, thread, time::Duration, time::Instant};
+use std::{error::Error, process::Command, time::Duration, time::Instant};
 
 use oblio_world::World;
 use smithay::{
@@ -16,10 +16,10 @@ use crate::{
     mouse::{Cursors, Mouse},
     popup::Popups,
     screen::Screen,
-    settings::{self, CursorSettings, Settings, TitleBarSettings, WindowSettings},
+    settings::{self, CursorSettings, DefaultApps, Settings, TitleBarSettings, WindowSettings},
     theme::Theme,
     wayland::Wayland,
-    window::AppWindow,
+    window::{AppWindow, Together},
 };
 
 /// At most 250 pictures a second.
@@ -27,13 +27,14 @@ const BETWEEN_PICTURES: Duration = Duration::from_millis(4);
 
 /// Everything the compositor knows.
 pub struct Oblio {
-    /// Decides: which windows there are, on which desktop, and which one is in front.
+    /// Decides: which windows there are, on which desktop, and which one is in use.
     pub world: World,
     pub theme: Theme,
     pub window_settings: WindowSettings,
     pub title_bar_settings: TitleBarSettings,
     /// The real window behind each number in the world.
     pub windows: Vec<AppWindow>,
+    pub together: Together,
     /// What we need to talk to apps.
     pub wayland: Wayland,
     pub mouse: Mouse,
@@ -45,20 +46,21 @@ pub struct Oblio {
     pub time: u32,
     /// Our own window was closed.
     pub closed: bool,
-    /// The app that Alt+Enter opens.
-    app: String,
+    /// Which app opens your files, web pages and so on.
+    pub default_apps: DefaultApps,
     /// The name apps use to find us, like "wayland-2".
-    socket: String,
+    pub socket: String,
 }
 
 impl Oblio {
-    fn new(display: &DisplayHandle, app: String, socket: String) -> Result<Self, Box<dyn Error>> {
+    fn new(display: &DisplayHandle, socket: String) -> Result<Self, Box<dyn Error>> {
         Ok(Self {
             world: World::new(),
             theme: Theme::default(),
             window_settings: WindowSettings::default(),
             title_bar_settings: TitleBarSettings::default(),
             windows: Vec::new(),
+            together: Together::default(),
             wayland: Wayland::new(display)?,
             mouse: Mouse::new(Cursors::new(CursorSettings::default())),
             popups: Popups::default(),
@@ -66,24 +68,30 @@ impl Oblio {
             changed: true,
             time: 0,
             closed: false,
-            app,
+            default_apps: DefaultApps::default(),
             socket,
         })
     }
 
-    pub fn run(app: String) -> Result<(), Box<dyn Error>> {
+    /// `first` is started as soon as we're there.
+    pub fn run(first: Option<Command>) -> Result<(), Box<dyn Error>> {
         let (mut screen, person) = Screen::open()?;
         let mut display: Display<Self> = Display::new()?;
         let door = ListeningSocketSource::new_auto()?;
         let socket = door.socket_name().to_str().ok_or("the socket has no name")?.to_owned();
 
-        let mut oblio = Self::new(&display.handle(), app, socket)?;
+        let mut oblio = Self::new(&display.handle(), socket)?;
         oblio.resize(screen.size());
+        // Until it moves, the mouse is in the middle.
+        let (x, y) = oblio.world.screen().middle();
+        oblio.mouse.at = (f64::from(x), f64::from(y)).into();
         if let Err(error) = settings::bring_up_to_date() {
             eprintln!("settings: {error}");
         }
         oblio.read_settings();
-        oblio.open_app();
+        if let Some(first) = first {
+            oblio.start(first)?;
+        }
 
         let mut events: EventLoop<Self> = EventLoop::try_new()?;
         wake::up_for(&events.handle(), person, door, &display)?;
@@ -91,16 +99,18 @@ impl Oblio {
         let start = Instant::now();
         let mut drawn = Instant::now();
         while !oblio.closed {
-            // Something to draw: sleep until it's time for the next picture. Nothing to draw: until something happens, or until
-            // a cursor that moves looks different.
-            let next_look = oblio.mouse.next_look.map(|at| at.saturating_duration_since(Instant::now()));
-            let wait = if oblio.changed { Some(BETWEEN_PICTURES.saturating_sub(drawn.elapsed())) } else { next_look };
+            // Something to draw: sleep until it's time for the next picture. Nothing to draw: until something happens, a cursor
+            // that moves looks different, or an app takes too long.
+            let next_look = [oblio.mouse.next_look, oblio.together.time_is_up()].into_iter().flatten().min();
+            let until_then = next_look.map(|at| at.saturating_duration_since(Instant::now()));
+            let wait = if oblio.changed { Some(BETWEEN_PICTURES.saturating_sub(drawn.elapsed())) } else { until_then };
             events.dispatch(wait, &mut oblio)?;
-            oblio.changed |= oblio.mouse.next_look.is_some_and(|at| at <= Instant::now());
+            oblio.changed |= next_look.is_some_and(|at| at <= Instant::now());
             display.dispatch_clients(&mut oblio)?;
 
             if oblio.changed && drawn.elapsed() >= BETWEEN_PICTURES {
                 drawn = Instant::now();
+                oblio.change_tiles();
                 let cursor = oblio.cursor();
                 screen.hide_other_cursor(&cursor);
                 for surface in oblio.surfaces() {
@@ -132,6 +142,7 @@ impl Oblio {
             window_settings: self.window_settings.clone(),
             title_bars: self.world.title_bars.clone(),
             title_bar_settings: self.title_bar_settings,
+            default_apps: self.default_apps.clone(),
             cursor: self.mouse.cursors.settings().clone(),
         };
         match settings::read(&now) {
@@ -142,23 +153,13 @@ impl Oblio {
                 self.window_settings = new.window_settings;
                 self.world.title_bars = new.title_bars;
                 self.title_bar_settings = new.title_bar_settings;
+                self.default_apps = new.default_apps;
                 if new.cursor != now.cursor {
                     self.mouse.cursors = Cursors::new(new.cursor);
                 }
                 self.world_changed();
             }
             Err(error) => eprintln!("settings: {error}"),
-        }
-    }
-
-    /// Start the app, connected to us and not to the desktop we run in.
-    pub fn open_app(&self) {
-        let mut app = Command::new(&self.app);
-        app.env("WAYLAND_DISPLAY", &self.socket).env_remove("DISPLAY").envs(self.mouse.cursors.for_apps());
-        match app.spawn() {
-            // Something has to wait for it, or it stays in the process list after it ends.
-            Ok(mut app) => drop(thread::spawn(move || app.wait())),
-            Err(error) => eprintln!("can't open {}: {error}", self.app),
         }
     }
 

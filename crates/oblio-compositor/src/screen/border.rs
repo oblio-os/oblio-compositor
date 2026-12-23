@@ -10,6 +10,7 @@ use smithay::{
 };
 
 /// The border around a window: everything between these two places.
+#[derive(Clone, Copy)]
 pub struct Border {
     pub outer: Place,
     pub inner: Place,

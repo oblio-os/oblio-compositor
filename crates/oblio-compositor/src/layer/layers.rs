@@ -68,7 +68,7 @@ impl Oblio {
     /// Everything gets its place on a screen of this size, and windows the room that's left.
     pub fn arrange(&mut self, screen: (i32, i32)) {
         let panels: Vec<_> = self.layers.all.iter().map(Layer::panel).collect();
-        let before = (self.world.screen(), self.world.room());
+        let before = (self.world.screen(), self.world.window_space());
         let mut moved = false;
         for (layer, place) in self.layers.all.iter_mut().zip(self.world.arrange(screen, &panels)) {
             moved |= layer.place != place;
@@ -78,7 +78,7 @@ impl Oblio {
             // It was made to fit the old screen.
             self.close_menu();
         }
-        if moved || before != (self.world.screen(), self.world.room()) {
+        if moved || before != (self.world.screen(), self.world.window_space()) {
             self.look_again();
         }
     }

@@ -15,6 +15,16 @@ text_dim = "#9b9ba5"
 font = "Inter"
 text_size = 13
 
+[defaults]
+# Which app opens for each of these. An app's id is the name of its file in /usr/share/applications, without ".desktop".
+# It's the same id as in [title_bars.apps].
+# Alt+Enter:
+terminal = "org.kde.konsole"
+# Alt+E:
+files = "org.kde.dolphin"
+# Alt+W:
+browser = "zen"
+
 [windows]
 # How thick the border is, in pixels: 0 to 6.
 border_width = 2
@@ -26,14 +36,29 @@ inactive_color = "#444548"
 resize_area = 10
 
 [tiling]
-# Only for tiled windows. The empty space between two windows, in pixels: 0 to 60.
+# The empty space between two tiled windows, in pixels: 0 to 60.
 inner_gap = 10
-# The empty space between the windows and the edge of the screen, or a bar, in pixels: 0 to 60.
+# The empty space between tiled or maximised windows and the edge of the screen, or a bar, in pixels: 0 to 60.
 outer_gap = 20
 
 [menu]
 # How round the corners of a menu are, in pixels: 0 to 30. 0 is square. Only for Oblio's own menus: apps draw theirs.
 corner_radius = 22
+
+[bar]
+# An empty strip along one edge of the screen, for now. Windows stay out of its way.
+show = true
+# Which edge: "top", "bottom", "left" or "right".
+edge = "top"
+# How thick it is, in pixels: 24 to 56.
+size = 35
+
+[dock]
+# The same, with its own edge and size. Strips on the left and right fit between the ones at the top and bottom.
+show = true
+edge = "bottom"
+# How thick it is, in pixels: 40 to 96.
+size = 52
 
 [title_bars]
 # For every app without its own choice below.

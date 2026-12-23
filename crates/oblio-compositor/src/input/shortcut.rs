@@ -1,9 +1,12 @@
-use crate::app::Oblio;
+use oblio_world::Side;
+use smithay::input::keyboard::Keysym;
+
+use crate::{app::Oblio, settings::DefaultApp};
 
 /// What you can do with Alt and a key.
 #[derive(Clone, Copy)]
 pub enum Shortcut {
-    OpenApp,
+    Open(DefaultApp),
     Previous,
     Close,
     Minimise,
@@ -12,7 +15,11 @@ pub enum Shortcut {
     Fullscreen,
     /// The window you're using: tiled or floating.
     Tiled,
-    /// The same for new windows on this desktop.
+    /// Turn the split between this tile and the one next to it.
+    TurnSplit,
+    /// Move this tile to that side.
+    Move(Side),
+    /// Tiled or floating, for new windows on this desktop.
     Mode,
     /// For the app you're using, and for all of them.
     TitleBar,
@@ -21,9 +28,19 @@ pub enum Shortcut {
 }
 
 impl Shortcut {
-    pub fn from_key(key: char, shift: bool) -> Option<Self> {
+    pub fn from_key(key: Keysym, shift: bool) -> Option<Self> {
+        match key {
+            Keysym::Left if shift => return Some(Self::Move(Side::Left)),
+            Keysym::Right if shift => return Some(Self::Move(Side::Right)),
+            Keysym::Up if shift => return Some(Self::Move(Side::Top)),
+            Keysym::Down if shift => return Some(Self::Move(Side::Bottom)),
+            _ => {}
+        }
+        let key = key.key_char()?;
         match (key, shift) {
-            ('\r', _) => Some(Self::OpenApp),
+            ('\r', _) => Some(Self::Open(DefaultApp::Terminal)),
+            ('e', _) => Some(Self::Open(DefaultApp::Files)),
+            ('w', _) => Some(Self::Open(DefaultApp::Browser)),
             ('p', _) => Some(Self::Previous),
             ('q', _) => Some(Self::Close),
             ('c', false) => Some(Self::Minimise),
@@ -31,6 +48,7 @@ impl Shortcut {
             ('d', _) => Some(Self::Maximise),
             ('f', _) => Some(Self::Fullscreen),
             ('v', _) => Some(Self::Tiled),
+            ('x', _) => Some(Self::TurnSplit),
             ('t', _) => Some(Self::Mode),
             ('b', false) => Some(Self::TitleBar),
             ('b', true) => Some(Self::AllTitleBars),
@@ -44,7 +62,7 @@ impl Oblio {
     pub(super) fn shortcut(&mut self, shortcut: Shortcut) {
         let window = self.in_use();
         match (shortcut, window) {
-            (Shortcut::OpenApp, _) => self.open_app(),
+            (Shortcut::Open(which), _) => self.open_default(which),
             (Shortcut::Previous, _) => self.world.use_previous(),
             (Shortcut::BringBackLast, _) => self.world.bring_back_last(),
             (Shortcut::Mode, _) => self.world.switch_mode(),
@@ -56,9 +74,17 @@ impl Oblio {
             (Shortcut::Maximise, Some(id)) => self.world.switch_maximised(id),
             (Shortcut::Fullscreen, Some(id)) => self.world.switch_fullscreen(id),
             (Shortcut::Tiled, Some(id)) => self.world.switch_tiled(id),
+            (Shortcut::TurnSplit, Some(id)) => self.world.turn_split(id),
+            (Shortcut::Move(side), Some(id)) => self.world.move_tile(id, side),
             // These are about the window in use, and there is none.
             (
-                Shortcut::Close | Shortcut::Minimise | Shortcut::Maximise | Shortcut::Fullscreen | Shortcut::Tiled,
+                Shortcut::Close
+                | Shortcut::Minimise
+                | Shortcut::Maximise
+                | Shortcut::Fullscreen
+                | Shortcut::Tiled
+                | Shortcut::TurnSplit
+                | Shortcut::Move(_),
                 None,
             ) => {}
         }

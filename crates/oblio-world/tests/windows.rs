@@ -6,7 +6,7 @@ use oblio_world::World;
 fn three_windows() -> World {
     let mut world = World::new();
     for _ in 0..3 {
-        world.open();
+        world.open(MIDDLE);
     }
     world
 }
@@ -17,7 +17,7 @@ fn closing_a_window_removes_only_that_one_and_its_number_is_never_used_again() {
     world.close(3);
     world.close(99);
     assert_eq!([1, 2, 3].map(|id| world.desktop_of(id)), [Some(1), Some(1), None]);
-    assert_eq!(world.open(), 4);
+    assert_eq!(world.open(MIDDLE), 4);
 }
 
 #[test]
@@ -40,54 +40,38 @@ fn closing_goes_to_the_last_used_window_not_the_newest() {
     world.use_window(1);
     world.use_window(2);
     world.close(2);
-    assert_eq!(world.front(), Some(1));
+    assert_eq!(world.last_used(), Some(1));
     // And one in the background changes nothing.
     world.close(3);
-    assert_eq!(world.front(), Some(1));
+    assert_eq!(world.last_used(), Some(1));
     world.close(1);
-    assert_eq!(world.front(), None);
+    assert_eq!(world.last_used(), None);
 }
 
 #[test]
 fn previous_goes_back_and_forth_between_two_windows() {
     let mut world = three_windows();
     world.use_previous();
-    assert_eq!(world.front(), Some(2));
+    assert_eq!(world.last_used(), Some(2));
     world.use_previous();
-    assert_eq!(world.front(), Some(3));
+    assert_eq!(world.last_used(), Some(3));
 }
 
 #[test]
 fn previous_needs_another_window() {
     let mut world = World::new();
     world.use_previous();
-    assert_eq!(world.front(), None);
-    world.open();
+    assert_eq!(world.last_used(), None);
+    world.open(MIDDLE);
     world.use_previous();
-    assert_eq!(world.front(), Some(1));
-}
-
-#[test]
-fn behind_a_window_that_fills_the_screen_you_see_nothing_once_it_is_drawn() {
-    let mut world = world();
-    for _ in 0..3 {
-        open(&mut world);
-    }
-    world.use_window(2);
-    world.maximise(2, true);
-    assert_eq!(world.visible(), [2, 3, 1]);
-    draw(&mut world);
-    assert_eq!(world.visible(), [2]);
-    // One in front of it still shows.
-    world.use_window(3);
-    assert_eq!(world.visible(), [3, 2]);
+    assert_eq!(world.last_used(), Some(1));
 }
 
 #[test]
 fn a_window_that_isnt_drawn_yet_is_nowhere_on_the_screen() {
     let mut world = world();
     let behind = open(&mut world);
-    let new = world.open();
+    let new = world.open(MIDDLE);
     assert_eq!((world.shown(new), world.fit(new), world.window_at(500, 300)), (None, None, Some(behind)));
     draw(&mut world);
     assert_eq!(world.window_at(500, 300), Some(new));

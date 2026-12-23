@@ -25,7 +25,7 @@ use crate::app::Oblio;
 
 /// One entry for each thing apps can ask us about.
 pub struct Wayland {
-    pub(super) display: DisplayHandle,
+    pub display: DisplayHandle,
     pub(super) compositor: CompositorState,
     pub(super) shell: XdgShellState,
     pub(super) layers: WlrLayerShellState,

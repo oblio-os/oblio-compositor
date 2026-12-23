@@ -19,7 +19,7 @@ impl Oblio {
             // First what's on the key itself: Caps Lock changes nothing then, and it works with other alphabets. On some keyboards
             // you need Shift for a number.
             let keys = [key.raw_latin_sym_or_raw_current_sym(), Some(key.modified_sym())].into_iter().flatten();
-            let shortcut = |key: Keysym| Shortcut::from_key(key.key_char()?, held.shift);
+            let shortcut = |key: Keysym| Shortcut::from_key(key, held.shift);
             match keys.filter(|_| ours).find_map(shortcut) {
                 Some(shortcut) => FilterResult::Intercept(shortcut),
                 None => FilterResult::Forward,

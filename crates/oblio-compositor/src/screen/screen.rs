@@ -1,4 +1,4 @@
-use std::error::Error;
+use std::{error::Error, mem};
 
 use oblio_world::Fit;
 use smithay::{
@@ -38,6 +38,8 @@ pub struct Scene {
     /// In front of the windows, like bars and their menus.
     pub front: Vec<Drawing>,
     pub windows: Vec<Picture>,
+    /// Windows that are gone, but still on the screen until others fill their place.
+    pub leaving: Vec<u64>,
     /// Behind them, like the wallpaper.
     pub back: Vec<Drawing>,
 }
@@ -50,6 +52,7 @@ pub struct Drawing {
 
 /// An app's window: what it drew, where that goes, and what we draw around it.
 pub struct Picture {
+    pub window: u64,
     pub surface: WlSurface,
     /// Where the part that counts starts in it. Before that is only a shadow, for example.
     pub skip: Point<i32, Logical>,
@@ -64,9 +67,10 @@ pub struct Picture {
 type Part = RescaleRenderElement<WaylandSurfaceRenderElement<GlesRenderer>>;
 
 /// A window in its place, ready to be drawn.
-struct Ready<'a> {
+struct Ready {
+    window: u64,
     parts: Vec<Part>,
-    border: &'a Border,
+    border: Border,
     bar: Option<MemoryRenderBufferRenderElement<GlesRenderer>>,
     popups: Vec<Part>,
 }
@@ -76,6 +80,8 @@ pub struct Screen {
     window: WinitGraphicsBackend<GlesRenderer>,
     painter: Painter,
     borders: BorderPrograms,
+    /// The windows in the last picture, with everything it takes to draw them again. Also when their app is gone.
+    last: Vec<Ready>,
 }
 
 impl Screen {
@@ -96,7 +102,7 @@ impl Screen {
 
         let (mut window, person) = winit::init_from_attributes_with_gl_attr::<GlesRenderer>(window, graphics)?;
         let borders = BorderPrograms::new(window.renderer())?;
-        Ok((Self { window, borders, painter: Painter::new() }, person))
+        Ok((Self { window, borders, painter: Painter::new(), last: Vec::new() }, person))
     }
 
     /// How big it is at this moment. It can change any time.
@@ -126,7 +132,9 @@ impl Screen {
         scene: &Scene,
         cursor: &Cursor,
     ) -> Result<(), Box<dyn Error>> {
-        let ready = self.prepare(theme, &scene.windows)?;
+        let mut ready = self.prepare(theme, &scene.windows)?;
+        // They're behind the others: those are in front of where it was, or don't touch it.
+        ready.extend(mem::take(&mut self.last).into_iter().filter(|old| scene.leaving.contains(&old.window)));
         let (front, back) = (self.parts(&scene.front), self.parts(&scene.back));
         let cursor = cursor.prepare(self.window.renderer())?;
         {
@@ -136,7 +144,7 @@ impl Screen {
             for part in back.iter().rev() {
                 draw_part(&mut frame, part)?;
             }
-            for Ready { parts, border, bar, popups } in ready.iter().rev() {
+            for Ready { parts, border, bar, popups, .. } in ready.iter().rev() {
                 self.borders.draw(&mut frame, border, size)?;
                 self.borders.cut(&mut frame, border, size);
                 for part in parts.iter().rev() {
@@ -157,14 +165,15 @@ impl Screen {
             cursor.draw(&mut frame)?;
             let _ = frame.finish()?;
         }
+        self.last = ready;
         self.window.submit(None)?;
         self.dont_wait()
     }
 
     /// Put everything in its place, and paint the title bars that changed.
-    fn prepare<'a>(&mut self, theme: &Theme, pictures: &'a [Picture]) -> Result<Vec<Ready<'a>>, GlesError> {
+    fn prepare(&mut self, theme: &Theme, pictures: &[Picture]) -> Result<Vec<Ready>, GlesError> {
         let mut ready = Vec::new();
-        for Picture { surface, skip, fit, border, bar, popups } in pictures {
+        for Picture { window, surface, skip, fit, border, bar, popups } in pictures {
             let popups = self.parts(popups);
             let renderer = self.window.renderer();
             let parts = parts_of(renderer, surface, fit, *skip);
@@ -174,7 +183,7 @@ impl Screen {
                 let kind = Kind::Unspecified;
                 MemoryRenderBufferRenderElement::from_buffer(renderer, corner, &picture, None, None, None, kind)
             });
-            ready.push(Ready { parts, border, bar: bar.transpose()?, popups });
+            ready.push(Ready { window: *window, parts, border: *border, bar: bar.transpose()?, popups });
         }
         let windows: Vec<u64> = pictures.iter().filter_map(|picture| Some(picture.bar.as_ref()?.window)).collect();
         self.painter.keep_only(&windows);

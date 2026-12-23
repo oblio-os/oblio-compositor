@@ -19,18 +19,33 @@ pub fn world() -> World {
     world
 }
 
-/// Open a window, and its app draws it.
+/// Where the mouse can be on that screen.
+pub const MIDDLE: (f64, f64) = (500.0, 300.0);
+pub const LOW_RIGHT: (f64, f64) = (999.0, 599.0);
+
+/// Open a window with the mouse in the middle, and its app draws it.
 pub fn open(world: &mut World) -> u64 {
-    let id = world.open();
+    open_at(world, MIDDLE)
+}
+
+/// The same with the mouse somewhere else.
+pub fn open_at(world: &mut World, mouse: (f64, f64)) -> u64 {
+    let id = world.open(mouse);
     draw(world);
     id
 }
 
 /// Every app draws exactly what we asked for.
 pub fn draw(world: &mut World) {
-    for id in 1..1000 {
-        if let Some(deal) = world.deal(id) {
-            world.learn(id, (0, 0), Some(Drawn { deal, size: deal.room }));
+    loop {
+        for id in 1..1000 {
+            if let Some(deal) = world.deal(id) {
+                world.learn(id, (0, 0), Some(Drawn { deal, size: deal.room }));
+            }
+        }
+        world.show_change();
+        if !world.start_change() {
+            return;
         }
     }
 }

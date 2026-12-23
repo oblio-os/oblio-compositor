@@ -56,9 +56,16 @@ impl Oblio {
             None => return,
         };
         if !still_there {
-            self.mouse.held = None;
-            self.changed = true;
+            self.let_go();
         }
+    }
+
+    /// You hold nothing any more.
+    pub(super) fn let_go(&mut self) {
+        if let Some(Held::Window(grip)) = self.mouse.held.take() {
+            self.world.let_go(grip, self.mouse.at.into());
+        }
+        self.changed = true;
     }
 
     /// The window whose edges you're pulling.

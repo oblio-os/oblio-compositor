@@ -22,3 +22,12 @@ impl Edges {
         (both != Self::default()).then_some(both)
     }
 }
+
+/// One side of something.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Side {
+    Left,
+    Right,
+    Top,
+    Bottom,
+}

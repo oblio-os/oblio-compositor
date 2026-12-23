@@ -47,6 +47,40 @@ impl Place {
         }
     }
 
+    pub fn middle(self) -> (i32, i32) {
+        (self.x + self.width / 2, self.y + self.height / 2)
+    }
+
+    /// The same size, with this point in the middle.
+    pub fn around(self, (x, y): (i32, i32)) -> Self {
+        Self { x: x - self.width / 2, y: y - self.height / 2, ..self }
+    }
+
+    /// Moved over until all of it is in this room. If it's bigger than that, its top left corner is.
+    pub fn within(self, room: Self) -> Self {
+        let x = self.x.min(room.x + room.width - self.width).max(room.x);
+        let y = self.y.min(room.y + room.height - self.height).max(room.y);
+        Self { x, y, ..self }
+    }
+
+    /// Every edge that's on the edge of this room goes to the edge of this bigger one. The others stay.
+    pub fn stretched(self, room: Self, bigger: Self) -> Self {
+        let edges = |(at, length): (i32, i32), (start, all): (i32, i32), (big_start, big_all): (i32, i32)| {
+            let near = if at == start { big_start } else { at };
+            let far = if at + length == start + all { big_start + big_all } else { at + length };
+            (near, far - near)
+        };
+        let (x, width) = edges((self.x, self.width), (room.x, room.width), (bigger.x, bigger.width));
+        let (y, height) = edges((self.y, self.height), (room.y, room.height), (bigger.y, bigger.height));
+        Self { x, y, width, height }
+    }
+
+    /// How far this point is from it, as a number to compare with. 0 is inside it.
+    pub fn distance(self, (x, y): (i32, i32)) -> i64 {
+        let past = |at: i32, start: i32, length: i32| i64::from((start - at).max(at - start - length).max(0));
+        past(x, self.x, self.width).pow(2) + past(y, self.y, self.height).pow(2)
+    }
+
     pub fn contains(self, x: i32, y: i32) -> bool {
         (self.x..self.x + self.width).contains(&x) && (self.y..self.y + self.height).contains(&y)
     }

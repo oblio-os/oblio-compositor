@@ -1012,6 +1012,7 @@ dependencies = [
  "cosmic-text",
  "oblio-world",
  "rustix 1.1.7",
+ "shlex",
  "smithay",
  "toml_edit",
  "xcursor",

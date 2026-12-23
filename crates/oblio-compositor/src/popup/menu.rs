@@ -15,8 +15,8 @@ use crate::app::{Oblio, Owner};
 /// isn't one of these: it only shows something.
 pub(super) struct Menu {
     pub owner: Owner,
-    /// The window that was in front when it opened, and its shape.
-    in_front: Option<(u64, Shape)>,
+    /// The window that you used last when it opened, and its shape.
+    last_used: Option<(u64, Shape)>,
     grab: PopupGrab<Oblio>,
 }
 
@@ -39,17 +39,17 @@ impl Oblio {
         keyboard.set_focus(self, grab.current_grab(), by);
         keyboard.set_grab(self, PopupKeyboardGrab::new(&grab), by);
         pointer.set_grab(self, PopupPointerGrab::new(&grab), by, Focus::Keep);
-        self.popups.menu = Some(Menu { owner, in_front: self.in_front(), grab });
+        self.popups.menu = Some(Menu { owner, last_used: self.last_used(), grab });
     }
 
-    fn in_front(&self) -> Option<(u64, Shape)> {
-        self.world.front().map(|id| (id, self.world.shape(id)))
+    fn last_used(&self) -> Option<(u64, Shape)> {
+        self.world.last_used().map(|id| (id, self.world.shape(id)))
     }
 
-    /// Did another window come in front since the menu opened, or did that one get another shape? Then you're done with it, and it
+    /// Did you use another window since the menu opened, or did that one get another shape? Then you're done with it, and it
     /// would be in the wrong place.
     pub fn menu_is_old(&self) -> bool {
-        self.popups.menu.as_ref().is_some_and(|menu| menu.in_front != self.in_front())
+        self.popups.menu.as_ref().is_some_and(|menu| menu.last_used != self.last_used())
     }
 
     /// Close the menu that's open, with everything that opened from it.

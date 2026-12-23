@@ -1,4 +1,4 @@
-use crate::{Edges, Place};
+use crate::{Edges, Place, Side};
 
 /// Something that has its own spot on the screen and isn't a window: a bar, a dock, the wallpaper.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -32,15 +32,6 @@ pub enum Keeps {
     Nothing,
     /// None, and it goes under or over the others, like a wallpaper.
     NothingAndIgnoresOthers,
-}
-
-/// The one edge that a panel keeps room at. In a corner or in the middle, it isn't clear which that would be.
-#[derive(Clone, Copy, PartialEq)]
-enum Side {
-    Left,
-    Right,
-    Top,
-    Bottom,
 }
 
 impl Panel {

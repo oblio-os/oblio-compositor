@@ -9,10 +9,30 @@ fn a_window_on_a_screen() -> (World, u64) {
 }
 
 #[test]
-fn a_new_window_is_centred_and_the_next_one_is_lower_and_to_the_right() {
+fn with_the_mouse_in_the_middle_a_window_is_too_and_the_next_one_is_a_step_further() {
     let (mut world, first) = a_window_on_a_screen();
     let second = open(&mut world);
     assert_eq!((world.place(first), world.place(second)), (place(200, 105, 600, 390), place(230, 135, 600, 390)));
+}
+
+#[test]
+fn a_new_window_comes_where_the_mouse_is_but_stays_inside() {
+    let mut world = world();
+    for (mouse, there) in [((350.0, 250.0), (50, 55)), ((0.0, 0.0), (0, 0)), (LOW_RIGHT, (400, 210))] {
+        let id = open_at(&mut world, mouse);
+        assert_eq!(world.shown(id), place(there.0, there.1, 600, 390));
+    }
+    // With the mouse still there, the next ones are a step further to where there's room.
+    let next = [1, 2].map(|_| open_at(&mut world, LOW_RIGHT));
+    assert_eq!(next.map(|id| world.shown(id)), [place(370, 180, 600, 390), place(340, 150, 600, 390)]);
+}
+
+#[test]
+fn a_small_app_is_around_the_mouse_too() {
+    let mut world = world();
+    let id = world.open((400.0, 300.0));
+    draw_in(&mut world, id, (200, 100));
+    assert_eq!(world.shown(id), place(300, 250, 200, 100));
 }
 
 #[test]
@@ -102,19 +122,19 @@ fn a_window_half_off_the_screen_can_be_pulled_without_jumping() {
 #[test]
 fn a_window_looks_the_same_until_its_app_has_drawn_the_new_shape() {
     let (mut world, id) = a_window_on_a_screen();
-    let floating = world.shown(id);
+    let (floating, maximised) = (world.shown(id), place(20, 20, 960, 560));
     world.maximise(id, true);
-    assert_eq!((world.shown(id), world.place(id)), (floating, Some(world.screen())));
+    assert_eq!((world.shown(id), world.place(id)), (floating, maximised));
     assert_eq!((world.grab(id, (500.0, 300.0)), world.grab_edges(id, LEFT, (200.0, 300.0))), (None, None));
     draw(&mut world);
-    assert_eq!(world.shown(id), Some(world.screen()));
+    assert_eq!(world.shown(id), maximised);
 }
 
 #[test]
 fn a_picture_that_is_late_is_stretched_when_we_decide_the_size() {
     let (mut world, id) = a_window_on_a_screen();
     assert_eq!(world.fit(id), Some(Fit::exact((200, 105))));
-    world.maximise(id, true);
+    world.fullscreen(id, true);
     draw(&mut world);
     world.arrange((2000, 600), &[]);
     assert_eq!(world.fit(id), Some(Fit { stretch: (2.0, 1.0), ..Fit::exact((0, 0)) }));
