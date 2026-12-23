@@ -35,7 +35,7 @@ impl Oblio {
             inner: frame.inside(place),
             // In the corners of the screen there's nothing to round.
             radius: if frame.shape.fills_the_screen() { 0 } else { look.corner_radius },
-            color: if in_use { look.accent_color } else { look.inactive_color },
+            color: if in_use { self.theme.accent } else { look.inactive_color },
         };
         Some(Picture {
             surface: window.surface.wl_surface().clone(),

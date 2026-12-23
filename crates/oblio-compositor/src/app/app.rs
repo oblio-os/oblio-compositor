@@ -17,7 +17,7 @@ use crate::{
     popup::Popups,
     screen::Screen,
     settings::{self, CursorSettings, Settings, TitleBarSettings, WindowSettings},
-    theme::{MAIN_DARK, Theme},
+    theme::Theme,
     wayland::Wayland,
 };
 
@@ -52,7 +52,7 @@ impl Oblio {
     fn new(display: &DisplayHandle, app: String, socket: String) -> Result<Self, Box<dyn Error>> {
         Ok(Self {
             world: World::new(),
-            theme: MAIN_DARK,
+            theme: Theme::default(),
             window_settings: WindowSettings::default(),
             title_bar_settings: TitleBarSettings::default(),
             windows: Vec::new(),
@@ -68,7 +68,7 @@ impl Oblio {
     }
 
     pub fn run(app: String) -> Result<(), Box<dyn Error>> {
-        let (mut screen, person) = Screen::open(&MAIN_DARK)?;
+        let (mut screen, person) = Screen::open()?;
         let mut display: Display<Self> = Display::new()?;
         let door = ListeningSocketSource::new_auto()?;
         let socket = door.socket_name().to_str().ok_or("the socket has no name")?.to_owned();
@@ -120,6 +120,7 @@ impl Oblio {
     /// The settings file is new or changed. With a mistake in it, everything stays as it was.
     pub fn read_settings(&mut self) {
         let now = Settings {
+            theme: self.theme.clone(),
             windows: self.window_settings.clone(),
             title_bars: self.world.title_bars.clone(),
             title_bar: self.title_bar_settings,
@@ -128,6 +129,7 @@ impl Oblio {
         match settings::read(&now) {
             Ok(new) if new == now => {}
             Ok(new) => {
+                self.theme = new.theme;
                 self.window_settings = new.windows;
                 self.world.title_bars = new.title_bars;
                 self.title_bar_settings = new.title_bar;

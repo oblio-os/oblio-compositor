@@ -1,32 +1,50 @@
 use smithay::backend::renderer::Color32F;
 
-/// How Oblio looks. What you can change yourself is in the settings.
+/// How everything looks that Oblio draws itself: [theme] in the settings. The shell uses the same values.
+#[derive(Clone, Debug, PartialEq)]
 pub struct Theme {
+    /// Everything that stands out.
+    pub accent: Color32F,
+    /// Behind everything.
     pub background: Color32F,
-    /// The title bar, for windows that have one.
-    pub bar_in_use: Color32F,
-    pub bar: Color32F,
-    /// Behind a button under the pointer. Close has its own.
-    pub hover: Color32F,
-    pub close: Color32F,
-    pub close_text: Color32F,
+    /// What title bars are made of, and the text on them.
+    pub surface: Color32F,
     pub text: Color32F,
     pub text_dim: Color32F,
-    /// The first one that's installed.
-    pub fonts: &'static [&'static str],
+    pub font: String,
+    pub text_size: i32,
 }
 
-pub const MAIN_DARK: Theme = Theme {
-    background: hex(0x1A1C26),
-    bar_in_use: hex(0x1C1C20),
-    bar: hex(0x141417),
-    hover: Color32F::new(1.0, 1.0, 1.0, 0.12),
-    close: hex(0xE5484D),
-    close_text: hex(0xFFFFFF),
-    text: hex(0xF2F2F5),
-    text_dim: hex(0x9B9BA5),
-    fonts: &["SF Pro", "Inter"],
-};
+/// Behind the close button under the pointer, and the cross on it. Closing is red in every theme.
+pub const CLOSE: Color32F = hex(0xE5484D);
+pub const ON_CLOSE: Color32F = hex(0xFFFFFF);
+
+impl Default for Theme {
+    fn default() -> Self {
+        Self {
+            accent: hex(0xE6C784),
+            background: hex(0x2B3A55),
+            surface: hex(0x1C1C20),
+            text: hex(0xF2F2F5),
+            text_dim: hex(0x9B9BA5),
+            font: String::from("Inter"),
+            text_size: 13,
+        }
+    }
+}
+
+impl Theme {
+    /// A title bar. Without the keyboard it's a bit darker.
+    pub fn bar(&self, in_use: bool) -> Color32F {
+        let part = if in_use { 1.0 } else { 0.72 };
+        Color32F::new(self.surface.r() * part, self.surface.g() * part, self.surface.b() * part, 1.0)
+    }
+
+    /// Behind a button under the pointer: a little of the text's colour, so you see it on any surface.
+    pub fn hover(&self) -> Color32F {
+        Color32F::new(self.text.r(), self.text.g(), self.text.b(), 0.12)
+    }
+}
 
 pub const fn hex(rgb: u32) -> Color32F {
     Color32F::new(channel(rgb, 16), channel(rgb, 8), channel(rgb, 0), 1.0)

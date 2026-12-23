@@ -22,11 +22,13 @@ pub fn bring_up_to_date() -> Result<(), Box<dyn Error>> {
     }
 }
 
-/// The same text with every setting it lacks, and the comment that explains it. Nothing if it lacks none.
+/// The same text with every setting it lacks, and the comment that explains it. Nothing if it lacks none. A setting that has
+/// another name now keeps its value, and one that doesn't exist any more is taken out.
 pub fn with_missing_settings(text: &str) -> Result<Option<String>, Box<dyn Error>> {
     let mut file: DocumentMut = text.parse()?;
     let all: DocumentMut = DEFAULT.parse()?;
-    let mut missing = false;
+    let mut changed = remove_title_size(&mut file);
+    let accent = accent_with_an_old_name(&mut file);
     for (name, settings) in all.iter() {
         let Some(settings) = settings.as_table() else { continue };
         let table = file.entry(name).or_insert_with(toml_edit::table).as_table_mut();
@@ -35,11 +37,44 @@ pub fn with_missing_settings(text: &str) -> Result<Option<String>, Box<dyn Error
         for (name, _) in settings.iter().filter(|(_, setting)| setting.is_value()) {
             if let (false, Some((name, setting))) = (table.contains_key(name), settings.get_key_value(name)) {
                 table.insert_formatted(name, setting.clone());
-                missing = true;
+                changed = true;
             }
         }
     }
-    Ok(missing.then(|| file.to_string()))
+    if let Some(accent) = accent {
+        changed = true;
+        *table(file.as_table_mut(), "theme")?.entry("accent").or_insert(Item::None) = Item::Value(accent);
+    }
+    Ok(changed.then(|| file.to_string()))
+}
+
+/// The accent colour was in [windows] first, and then in [colors]. It's taken out of there, unless [theme] has it already.
+fn accent_with_an_old_name(file: &mut DocumentMut) -> Option<Value> {
+    if file.get("theme").and_then(|theme| theme.get("accent")).is_some() {
+        return None;
+    }
+    let mut take = |table: &str, name| file.get_mut(table)?.as_table_like_mut()?.remove(name)?.into_value().ok();
+    let (newer, older) = (take("colors", "accent"), take("windows", "accent_color"));
+    if file.get("colors").and_then(Item::as_table_like).is_some_and(TableLike::is_empty) {
+        file.remove("colors");
+    }
+    newer.or(older)
+}
+
+/// Titles had a size of their own once. Now all text has the one in [theme].
+fn remove_title_size(file: &mut DocumentMut) -> bool {
+    let Some(bars) = file.get_mut("title_bars").and_then(Item::as_table_mut) else { return false };
+    if bars.remove("title_size").is_none() {
+        return false;
+    }
+    // Our comment above the setting before it was about both.
+    if let Some(mut title) = bars.key_mut("show_title") {
+        let comment = title.leaf_decor().prefix().and_then(|text| text.as_str()).unwrap_or_default();
+        let new = comment
+            .replace(", and how big its letters are, in pixels: 6 to 40. It never gets bigger than what fits.", ".");
+        title.leaf_decor_mut().set_prefix(new);
+    }
+    true
 }
 
 /// Read the settings. With a mistake in the file, everything stays as it is `now`.

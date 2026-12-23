@@ -80,7 +80,7 @@ pub struct Screen {
 
 impl Screen {
     /// The screen, and what the person does with it.
-    pub fn open(theme: &Theme) -> Result<(Self, WinitEventLoop), Box<dyn Error>> {
+    pub fn open() -> Result<(Self, WinitEventLoop), Box<dyn Error>> {
         // Our own window goes through X11 when it can: on Wayland, showing a picture can hold everything else up.
         // Apps inside are not affected.
         if std::env::var_os("DISPLAY").is_some() {
@@ -96,7 +96,7 @@ impl Screen {
 
         let (mut window, person) = winit::init_from_attributes_with_gl_attr::<GlesRenderer>(window, graphics)?;
         let borders = BorderPrograms::new(window.renderer())?;
-        Ok((Self { window, borders, painter: Painter::new(theme) }, person))
+        Ok((Self { window, borders, painter: Painter::new() }, person))
     }
 
     /// How big it is at this moment. It can change any time.

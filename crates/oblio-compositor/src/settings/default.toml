@@ -1,24 +1,40 @@
 # How your desktop looks and behaves. Save this file, and the desktop changes at once.
 
+[theme]
+# For everything Oblio draws itself: title bars, menus, the background. Apps have their own look.
+# What stands out: the border of the window you're using, the row you're on in a menu.
+accent = "#e6c784"
+# Behind all windows.
+background = "#2b3a55"
+# What menus and title bars are made of, and the text on them. Dimmed is for what matters less, like icons in a menu.
+surface = "#1c1c20"
+text = "#f2f2f5"
+text_dim = "#9b9ba5"
+# Any font that's installed, and how big all text is, in pixels: 8 to 20.
+font = "Inter"
+text_size = 13
+
 [windows]
 # How thick the border is, in pixels: 0 to 6.
 border_width = 2
 # How round the corners are, in pixels: 0 to 24. 0 is square.
 corner_radius = 10
-# The border of the window you're using, and of all the others.
-accent_color = "#e6c784"
+# The border of the windows you're not using. The one you're using has the accent colour.
 inactive_color = "#444548"
 # How far from the border you can still grab it to resize, on both sides, in pixels: 2 to 30.
 resize_area = 10
+
+[menu]
+# How round the corners of a menu are, in pixels: 0 to 30. 0 is square. Only for Oblio's own menus: apps draw theirs.
+corner_radius = 22
 
 [title_bars]
 # For every app without its own choice below.
 show = false
 # How tall the bar is, in pixels: 24 to 48.
 height = 32
-# The window's title in the bar, and how big its letters are, in pixels: 6 to 40. It never gets bigger than what fits.
+# The window's title in the bar.
 show_title = true
-title_size = 15
 # How big the minimise, maximise and close icons are, in pixels: 6 to 28. They never get bigger than what fits.
 icon_size = 11
 # Where those buttons are: "left", "right" or "hidden".

@@ -5,11 +5,12 @@ use smithay::backend::renderer::Color32F;
 use toml_edit::{DocumentMut, Item, TomlError};
 
 use super::{ButtonSide, CursorSettings, TitleBarSettings, color};
-use crate::theme::hex;
+use crate::theme::{Theme, hex};
 
-/// Everything in the settings file.
+/// Everything in the settings file that's for the compositor. [menu] is only for the shell.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Settings {
+    pub theme: Theme,
     pub windows: WindowSettings,
     /// Which apps have a title bar, and how it looks.
     pub title_bars: TitleBars,
@@ -22,15 +23,13 @@ pub struct Settings {
 pub struct WindowSettings {
     pub border_width: i32,
     pub corner_radius: i32,
-    pub accent_color: Color32F,
     pub inactive_color: Color32F,
     pub resize_area: i32,
 }
 
 impl Default for WindowSettings {
     fn default() -> Self {
-        let (accent_color, inactive_color) = (hex(0xE6C784), hex(0x444548));
-        Self { border_width: 2, corner_radius: 10, accent_color, inactive_color, resize_area: 10 }
+        Self { border_width: 2, corner_radius: 10, inactive_color: hex(0x444548), resize_area: 10 }
     }
 }
 
@@ -60,9 +59,8 @@ impl Settings {
                 |item: &Item| Some(item.as_integer()?.clamp((*range.start()).into(), (*range.end()).into()) as i32);
             value(name, item, read, default, now)
         };
-        let color = |name, default, now| {
-            value(name, windows(name), |item: &Item| color::from_text(item.as_str()?), default, now)
-        };
+        let color =
+            |item, name, default, now| value(name, item, |item: &Item| color::from_text(item.as_str()?), default, now);
         let windows = WindowSettings {
             border_width: number(
                 windows("border_width"),
@@ -78,8 +76,12 @@ impl Settings {
                 default.corner_radius,
                 now.windows.corner_radius,
             ),
-            accent_color: color("accent_color", default.accent_color, now.windows.accent_color),
-            inactive_color: color("inactive_color", default.inactive_color, now.windows.inactive_color),
+            inactive_color: color(
+                windows("inactive_color"),
+                "inactive_color",
+                default.inactive_color,
+                now.windows.inactive_color,
+            ),
             resize_area: number(
                 windows("resize_area"),
                 "resize_area",
@@ -88,8 +90,19 @@ impl Settings {
                 now.windows.resize_area,
             ),
         };
-        let default = CursorSettings::default();
         let name = |item: &Item| Some(item.as_str()?.to_owned());
+        let (default, old) = (Theme::default(), &now.theme);
+        let look = |name: &str| file.get("theme")?.get(name);
+        let theme = Theme {
+            accent: color(look("accent"), "accent", default.accent, old.accent),
+            background: color(look("background"), "background", default.background, old.background),
+            surface: color(look("surface"), "surface", default.surface, old.surface),
+            text: color(look("text"), "text", default.text, old.text),
+            text_dim: color(look("text_dim"), "text_dim", default.text_dim, old.text_dim),
+            font: value("font", look("font"), name, default.font, old.font.clone()),
+            text_size: number(look("text_size"), "text_size", 8..=20, default.text_size, old.text_size),
+        };
+        let default = CursorSettings::default();
         let cursor = CursorSettings {
             theme: value("theme", cursor("theme"), name, default.theme, now.cursor.theme.clone()),
             size: number(cursor("size"), "size", 12..=144, default.size, now.cursor.size),
@@ -99,11 +112,10 @@ impl Settings {
         let title_bar = TitleBarSettings {
             height: number(bars("height"), "height", 24..=48, default.height, now.height),
             show_title: value("show_title", bars("show_title"), Item::as_bool, default.show_title, now.show_title),
-            title_size: number(bars("title_size"), "title_size", 6..=40, default.title_size, now.title_size),
             icon_size: number(bars("icon_size"), "icon_size", 6..=28, default.icon_size, now.icon_size),
             buttons: value("buttons", bars("buttons"), side, default.buttons, now.buttons),
         };
-        Ok(Self { windows, title_bars, title_bar, cursor })
+        Ok(Self { theme, windows, title_bars, title_bar, cursor })
     }
 }
 

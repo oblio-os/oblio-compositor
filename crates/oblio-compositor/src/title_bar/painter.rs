@@ -11,7 +11,10 @@ use smithay::{
 };
 
 use super::{Button, Layout, canvas::Canvas, fonts::Fonts, icon};
-use crate::{settings::TitleBarSettings, theme::Theme};
+use crate::{
+    settings::TitleBarSettings,
+    theme::{CLOSE, ON_CLOSE, Theme},
+};
 
 /// A title bar, as it should look now.
 #[derive(Clone)]
@@ -42,20 +45,25 @@ pub struct Painter {
     fonts: Option<Fonts>,
     letters: SwashCache,
     painted: Vec<(TitleBar, MemoryRenderBuffer)>,
+    /// What they're painted with.
+    theme: Theme,
 }
 
 impl Painter {
-    pub fn new(theme: &Theme) -> Self {
-        let wanted = theme.fonts;
+    pub fn new() -> Self {
         Self {
-            loading: Some(thread::spawn(|| Fonts::load(wanted))),
+            loading: Some(thread::spawn(Fonts::load)),
             fonts: None,
             letters: SwashCache::new(),
             painted: Vec::new(),
+            theme: Theme::default(),
         }
     }
 
     pub fn picture(&mut self, bar: &TitleBar, theme: &Theme) -> MemoryRenderBuffer {
+        if *theme != self.theme {
+            self.use_theme(theme);
+        }
         if let Some((_, picture)) = self.painted.iter().find(|(old, _)| old.looks_like(bar)) {
             return picture.clone();
         }
@@ -68,13 +76,22 @@ impl Painter {
         picture
     }
 
+    /// Everything has to be painted again.
+    fn use_theme(&mut self, theme: &Theme) {
+        self.painted.clear();
+        if let Some(fonts) = self.fonts.as_mut().filter(|_| theme.font != self.theme.font) {
+            fonts.choose(&theme.font);
+        }
+        self.theme = theme.clone();
+    }
+
     /// Forget the bars of windows that aren't on the screen any more.
     pub fn keep_only(&mut self, windows: &[u64]) {
         self.painted.retain(|(bar, _)| windows.contains(&bar.window));
     }
 
     fn paint(&mut self, bar: &TitleBar, theme: &Theme) -> Canvas {
-        let (back, text) = if bar.in_use { (theme.bar_in_use, theme.text) } else { (theme.bar, theme.text_dim) };
+        let (back, text) = (theme.bar(bar.in_use), if bar.in_use { theme.text } else { theme.text_dim });
         let layout = Layout::new(bar.place.width, bar.place.height, &bar.look);
         let mut canvas = Canvas::filled(layout.width, layout.height, back);
 
@@ -92,6 +109,9 @@ impl Painter {
     fn paint_title(&mut self, canvas: &mut Canvas, layout: &Layout, bar: &TitleBar, color: Color32F) {
         if let Some(loading) = self.loading.take() {
             self.fonts = loading.join().ok();
+            if let Some(fonts) = &mut self.fonts {
+                fonts.choose(&self.theme.font);
+            }
         }
         let Some(fonts) = &mut self.fonts else { return };
         let (from, to) = layout.title();
@@ -99,7 +119,7 @@ impl Painter {
 
         // The same size in every font: what counts is how tall its capitals are, and usually that's 70%.
         let capitals = fonts.capitals;
-        let size = (bar.look.fitting_title(layout.height) as f32 * 0.7 / capitals).round().max(1.0);
+        let size = (self.theme.text_size as f32 * 0.7 / capitals).round().max(1.0);
         if to - from < size as i32 {
             return;
         }
@@ -153,14 +173,14 @@ fn paint_button(
     let mut color = text;
     if let Some(pressed) = lit {
         let closes = button == Button::Close;
-        let behind = if closes { theme.close } else { theme.hover };
+        let behind = if closes { CLOSE } else { theme.hover() };
         let solid = behind.a() * if pressed { 0.8 } else { 1.0 };
         let behind = Color32F::new(behind.r(), behind.g(), behind.b(), solid);
         let start = (layout.height - circle) / 2;
         let middle = ((x + start) as f32 + circle as f32 / 2.0, start as f32 + circle as f32 / 2.0);
         canvas.line(middle, middle, circle as f32, behind);
         if closes {
-            color = theme.close_text;
+            color = ON_CLOSE;
         }
     }
     let start = (layout.height - size) / 2;

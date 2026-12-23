@@ -1,3 +1,3 @@
 mod theme;
 
-pub use theme::{MAIN_DARK, Theme, hex};
+pub use theme::{CLOSE, ON_CLOSE, Theme, hex};
