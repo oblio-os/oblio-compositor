@@ -1,6 +1,6 @@
 use std::ops::RangeInclusive;
 
-use oblio_world::TitleBars;
+use oblio_world::{Gaps, TitleBars};
 use smithay::backend::renderer::Color32F;
 use toml_edit::{DocumentMut, Item, TomlError};
 
@@ -12,6 +12,7 @@ use crate::theme::{Theme, hex};
 pub struct Settings {
     pub theme: Theme,
     pub windows: WindowSettings,
+    pub gaps: Gaps,
     /// Which apps have a title bar, and how it looks.
     pub title_bars: TitleBars,
     pub title_bar: TitleBarSettings,
@@ -90,6 +91,12 @@ impl Settings {
                 now.windows.resize_area,
             ),
         };
+        let tiling = |name: &str| file.get("tiling")?.get(name);
+        let default = Gaps::default();
+        let gaps = Gaps {
+            inner: number(tiling("inner_gap"), "inner_gap", 0..=60, default.inner, now.gaps.inner),
+            outer: number(tiling("outer_gap"), "outer_gap", 0..=60, default.outer, now.gaps.outer),
+        };
         let name = |item: &Item| Some(item.as_str()?.to_owned());
         let (default, old) = (Theme::default(), &now.theme);
         let look = |name: &str| file.get("theme")?.get(name);
@@ -115,7 +122,7 @@ impl Settings {
             icon_size: number(bars("icon_size"), "icon_size", 6..=28, default.icon_size, now.icon_size),
             buttons: value("buttons", bars("buttons"), side, default.buttons, now.buttons),
         };
-        Ok(Self { theme, windows, title_bars, title_bar, cursor })
+        Ok(Self { theme, windows, gaps, title_bars, title_bar, cursor })
     }
 }
 

@@ -4,6 +4,8 @@ pub enum Shape {
     /// It doesn't: it has its own place and size.
     #[default]
     Normal,
+    /// Its part of a tiled desktop.
+    Tiled,
     /// All the room that the panels leave, with its border and title bar.
     Maximised,
     /// The whole screen, over the panels too, and only the app.
@@ -12,6 +14,12 @@ pub enum Shape {
 
 impl Shape {
     pub fn fills_the_screen(self) -> bool {
-        self != Self::Normal
+        matches!(self, Self::Maximised | Self::Fullscreen)
+    }
+
+    /// Only then a window follows its app, which may round its size. In any other shape its place is what it is, and the app's
+    /// picture has to fit.
+    pub fn has_its_own_size(self) -> bool {
+        self == Self::Normal
     }
 }

@@ -11,9 +11,7 @@ pub struct Frame {
 impl Frame {
     /// The part of a window inside its border: the title bar and the app. Nothing is left of it when the window is too small.
     pub fn inside(self, window: Place) -> Place {
-        let Place { x, y, width, height } = window;
-        let border = self.border;
-        Place { x: x + border, y: y + border, width: (width - 2 * border).max(0), height: (height - 2 * border).max(0) }
+        window.inside(self.border)
     }
 
     /// The part of a window where its title bar is, if it has one.

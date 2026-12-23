@@ -1,4 +1,5 @@
 use oblio_world::Shape;
+use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 
 use super::{AppWindow, Oblio};
 
@@ -19,6 +20,15 @@ impl Oblio {
 
     pub fn fullscreen_in_front(&self) -> bool {
         self.visible().iter().any(|window| window.frame().shape == Shape::Fullscreen && window.is_drawn())
+    }
+
+    /// An app drew its window for the first time, so it takes room on a tiled desktop. Or it took its picture away.
+    pub fn is_there_now(&mut self, surface: &WlSurface) {
+        let Some(window) = self.windows.iter().find(|window| window.surface.wl_surface() == surface) else { return };
+        let (id, drawn) = (window.id, window.is_drawn());
+        if self.world.set_drawn(id, drawn) {
+            self.tell_pointer(0);
+        }
     }
 
     /// The windows you can see, the one in front first. What's behind a window that fills the screen isn't one of them: nobody

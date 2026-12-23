@@ -10,6 +10,8 @@ pub enum Shortcut {
     BringBackLast,
     Maximise,
     Fullscreen,
+    /// This desktop: tiled or floating.
+    Tiled,
     /// For the app you're using, and for all of them.
     TitleBar,
     AllTitleBars,
@@ -26,8 +28,9 @@ impl Shortcut {
             'C' => Some(Self::BringBackLast),
             'd' => Some(Self::Maximise),
             'f' => Some(Self::Fullscreen),
-            't' => Some(Self::TitleBar),
-            'T' => Some(Self::AllTitleBars),
+            't' => Some(Self::Tiled),
+            'b' => Some(Self::TitleBar),
+            'B' => Some(Self::AllTitleBars),
             '1'..='9' => key.to_digit(10).map(|desktop| Self::GoTo(desktop.into())),
             _ => None,
         }
@@ -43,6 +46,7 @@ impl Oblio {
             Shortcut::Minimise => in_use.into_iter().for_each(|id| self.minimise(id)),
             Shortcut::Maximise => in_use.into_iter().for_each(|id| self.switch_maximised(id)),
             Shortcut::Fullscreen => in_use.into_iter().for_each(|id| self.switch_fullscreen(id)),
+            Shortcut::Tiled => self.switch_tiled(),
             Shortcut::BringBackLast => self.world.bring_back_last(),
             Shortcut::TitleBar => self.switch_title_bar(),
             Shortcut::AllTitleBars => self.switch_all_title_bars(),

@@ -16,9 +16,12 @@ impl Oblio {
     pub fn fit(&self, window: &AppWindow) -> Option<Fit> {
         let (frame, place) = (window.frame(), self.shown(window)?);
         let room = frame.room(place, window.needs());
-        // Any other window is made around the app's picture, so that always fits.
-        let filled = frame.shape.fills_the_screen();
-        Some(if filled { Fit::new(room, window.drawn_for(), window.size()) } else { Fit::exact((room.x, room.y)) })
+        Some(if frame.shape.has_its_own_size() {
+            // The window is made around the app's picture, so that always fits.
+            Fit::exact((room.x, room.y))
+        } else {
+            Fit::new(room, window.drawn_for(), window.size())
+        })
     }
 
     /// The edge you'd pull by clicking now. You can grab it from just as far on both sides of the border. Only the buttons on a
@@ -32,7 +35,7 @@ impl Oblio {
         for window in self.visible() {
             let Some(place) = self.shown(window) else { continue };
             let frame = window.frame();
-            if !frame.shape.fills_the_screen()
+            if frame.shape.has_its_own_size()
                 && let Some(edges) = place.edges_at(mouse.x, mouse.y, frame.border + area, area)
             {
                 return Some((window.id, edges));

@@ -14,10 +14,9 @@ fn a_value_that_makes_no_sense_stays_as_it_was_and_the_rest_still_counts() {
     let mut now = Settings::default();
     now.windows.border_width = 5;
     now.theme.accent = crate::theme::hex(0x3366FF);
-    let text =
-        "[theme]\naccent = \"#e6c7\"\n[windows]\nborder_width = \"thick\"\ncorner_radius = 500\nresize_area = -3";
+    let text = "[theme]\naccent = \"#e6c7\"\n[windows]\nborder_width = \"thick\"\ncorner_radius = 500\nresize_area = -3\n[tiling]\ninner_gap = 0\nouter_gap = 900";
     let new = Settings::from_text(text, &now).unwrap();
-    assert_eq!(new.theme, now.theme);
+    assert_eq!((new.theme, new.gaps.inner, new.gaps.outer), (now.theme, 0, 60));
     let new = new.windows;
     assert_eq!((new.border_width, new.corner_radius, new.resize_area), (5, 24, 2));
 }

@@ -48,6 +48,7 @@ impl CompositorHandler for Oblio {
         {
             self.tell_pointer(0);
         }
+        self.is_there_now(surface);
         self.tell_app_its_first_state(surface);
         self.tell_popup_its_place(surface);
         self.layer_has_news(surface);

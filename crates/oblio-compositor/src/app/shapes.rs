@@ -24,6 +24,12 @@ impl Oblio {
         self.let_go();
     }
 
+    /// Tile the windows on this desktop, or let them float again.
+    pub fn switch_tiled(&mut self) {
+        self.world.switch_tiled();
+        self.let_go();
+    }
+
     /// A window you're dragging would jump back to the mouse, and a menu would be in the wrong place.
     fn let_go(&mut self) {
         self.mouse.held = None;

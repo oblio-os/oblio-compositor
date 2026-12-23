@@ -6,6 +6,7 @@ fn a_window_knows_its_number_and_its_app() {
         id: 1,
         app: String::from("files"),
         draws_its_own_bar: false,
+        drawn: false,
         desktop: 1,
         place: Place { x: 0, y: 0, width: 100, height: 100 },
         pulled: Edges::default(),

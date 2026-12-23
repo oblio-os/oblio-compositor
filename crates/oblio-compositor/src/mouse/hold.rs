@@ -39,14 +39,14 @@ impl Held {
     }
 }
 
-// A fullscreen window can't be moved, and one that fills the screen can't be resized. It has to be made smaller first.
+// Only a floating window can be moved and resized. One that fills the screen has to be made smaller first.
 impl Oblio {
     pub(super) fn by_its_window(&self, id: u64) -> Option<Held> {
         let (mouse, place) = (self.mouse.at, self.world.place(id)?);
         match self.world.shape(id) {
             Shape::Normal => Some(Held::Window { id, spot: mouse - Point::from((place.x, place.y)).to_f64() }),
             Shape::Maximised => Some(Held::Maximised { id, mouse }),
-            Shape::Fullscreen => None,
+            Shape::Tiled | Shape::Fullscreen => None,
         }
     }
 

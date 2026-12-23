@@ -122,6 +122,7 @@ impl Oblio {
         let now = Settings {
             theme: self.theme.clone(),
             windows: self.window_settings.clone(),
+            gaps: self.world.gaps,
             title_bars: self.world.title_bars.clone(),
             title_bar: self.title_bar_settings,
             cursor: self.mouse.cursors.settings().clone(),
@@ -131,6 +132,7 @@ impl Oblio {
             Ok(new) => {
                 self.theme = new.theme;
                 self.window_settings = new.windows;
+                self.world.gaps = new.gaps;
                 self.world.title_bars = new.title_bars;
                 self.title_bar_settings = new.title_bar;
                 if new.cursor != now.cursor {

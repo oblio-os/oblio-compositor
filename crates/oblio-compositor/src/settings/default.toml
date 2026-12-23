@@ -6,7 +6,8 @@
 accent = "#e6c784"
 # Behind all windows.
 background = "#2b3a55"
-# What menus and title bars are made of, and the text on them. Dimmed is for what matters less, like icons in a menu.
+# What menus and title bars are made of, and the text on them. Dimmed is for what matters less:
+# the title bars of windows you're not using, and icons in a menu.
 surface = "#1c1c20"
 text = "#f2f2f5"
 text_dim = "#9b9ba5"
@@ -23,6 +24,12 @@ corner_radius = 10
 inactive_color = "#444548"
 # How far from the border you can still grab it to resize, on both sides, in pixels: 2 to 30.
 resize_area = 10
+
+[tiling]
+# Only for desktops with tiled windows. The empty space between two windows, in pixels: 0 to 60.
+inner_gap = 10
+# The empty space between the windows and the edge of the screen, or a bar, in pixels: 0 to 60.
+outer_gap = 20
 
 [menu]
 # How round the corners of a menu are, in pixels: 0 to 30. 0 is square. Only for Oblio's own menus: apps draw theirs.

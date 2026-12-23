@@ -24,6 +24,28 @@ impl Place {
         Self { x, y, ..self }
     }
 
+    /// What's left without this much on every side.
+    pub fn inside(self, edge: i32) -> Self {
+        let left = |length: i32| (length - 2 * edge).max(0);
+        Self { x: self.x + edge, y: self.y + edge, width: left(self.width), height: left(self.height) }
+    }
+
+    /// Its left and right half, or its upper and lower half, with a gap between them.
+    pub fn halves(self, side_by_side: bool, gap: i32) -> (Self, Self) {
+        // Of an odd number, the second half gets the last pixel.
+        let half = |length: i32| {
+            let first = ((length - gap) / 2).max(0);
+            (first, (length - gap - first).max(0))
+        };
+        if side_by_side {
+            let (left, right) = half(self.width);
+            (Self { width: left, ..self }, Self { x: self.x + left + gap, width: right, ..self })
+        } else {
+            let (upper, lower) = half(self.height);
+            (Self { height: upper, ..self }, Self { y: self.y + upper + gap, height: lower, ..self })
+        }
+    }
+
     pub fn contains(self, x: i32, y: i32) -> bool {
         (self.x..self.x + self.width).contains(&x) && (self.y..self.y + self.height).contains(&y)
     }
