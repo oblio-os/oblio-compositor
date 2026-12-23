@@ -1,6 +1,6 @@
 use std::time::Instant;
 
-use oblio_world::Edges;
+use oblio_world::{Edges, Grip};
 use smithay::{
     input::pointer::{CursorIcon, CursorImageStatus, CursorImageSurfaceData},
     utils::{IsAlive, Logical, Point},
@@ -13,10 +13,10 @@ use crate::{app::Oblio, screen::Cursor};
 impl Oblio {
     /// Which cursor it should be now. What you're doing with a window comes first, then what the app under it asks for.
     pub fn cursor_status(&self) -> CursorImageStatus {
-        match (self.mouse.held, self.mouse.over, &self.mouse.app_cursor) {
-            (Some(Held::Window { .. }), ..) => CursorImageStatus::Named(CursorIcon::Grabbing),
-            (Some(Held::Edge { edges, .. }), ..) | (None, Over::Edge(_, edges), _) => {
-                CursorImageStatus::Named(arrow(edges))
+        match (&self.mouse.held, &self.mouse.over, &self.mouse.app_cursor) {
+            (Some(Held::Window(Grip::Window { .. })), ..) => CursorImageStatus::Named(CursorIcon::Grabbing),
+            (Some(Held::Window(Grip::Edges { edges, .. })), ..) | (None, Over::Edge(_, edges), _) => {
+                CursorImageStatus::Named(arrow(*edges))
             }
             (.., CursorImageStatus::Surface(surface)) if !surface.alive() => CursorImageStatus::default_named(),
             (.., asked) => asked.clone(),

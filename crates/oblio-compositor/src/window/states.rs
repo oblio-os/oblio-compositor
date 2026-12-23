@@ -1,0 +1,84 @@
+use std::mem;
+
+use oblio_world::{Deal, Shape};
+use smithay::reexports::{
+    wayland_protocols::xdg::shell::server::xdg_toplevel::State, wayland_server::protocol::wl_surface::WlSurface,
+};
+
+use super::AppWindow;
+use crate::app::Oblio;
+
+/// Apps draw no shadow, round corners or edges of their own when all four sides are taken.
+const TAKEN: [State; 4] = [State::TiledLeft, State::TiledRight, State::TiledTop, State::TiledBottom];
+
+/// All that an app hears about its window.
+struct Now {
+    deal: Deal,
+    in_use: bool,
+    resizing: bool,
+    visible: bool,
+}
+
+impl Oblio {
+    /// Tell the apps what changed. An app that hasn't answered yet gets the newest state later, instead of a pile of old ones.
+    pub fn tell_apps_their_state(&mut self) {
+        let (visible, in_use, resizing) = (self.world.visible(), self.in_use(), self.resizing());
+        let mut news = false;
+        for window in &mut self.windows {
+            let id = window.id;
+            if !window.toplevel.is_initial_configure_sent() || window.agreement.is_waiting() {
+                continue;
+            }
+            let Some(deal) = self.world.deal(id) else { continue };
+            let (in_use, resizing) = (in_use == Some(id), resizing == Some(id));
+            window.tell(Now { deal, in_use, resizing, visible: visible.contains(&id) });
+            // An app that had nothing to change needn't draw again.
+            news |= self.world.learn(id, window.needs(), window.drawn());
+        }
+        if news {
+            self.look_again();
+        }
+    }
+
+    /// A new window waits for its first state before it draws anything.
+    pub(super) fn tell_app_its_first_state(&mut self, surface: &WlSurface) {
+        let (in_use, new) = (self.in_use(), |window: &&mut AppWindow| window.surface() == surface);
+        if let Some(window) = self.windows.iter_mut().find(new)
+            && !window.toplevel.is_initial_configure_sent()
+            && let Some(deal) = self.world.deal(window.id)
+        {
+            window.wants_answer = true;
+            window.tell(Now { deal, in_use: in_use == Some(window.id), resizing: false, visible: true });
+        }
+    }
+}
+
+impl AppWindow {
+    fn tell(&mut self, now: Now) {
+        self.toplevel.with_pending_state(|state| {
+            state.size = Some(now.deal.room.into());
+            let shape = now.deal.frame.shape;
+            let about = [
+                (State::Activated, now.in_use),
+                (State::Resizing, now.resizing),
+                (State::Maximized, shape == Shape::Maximised),
+                (State::Fullscreen, shape == Shape::Fullscreen),
+                // Nobody sees it, so the app needn't draw.
+                (State::Suspended, !now.visible),
+            ];
+            for (what, is) in about.into_iter().chain(TAKEN.map(|side| (side, true))) {
+                if is {
+                    state.states.set(what);
+                } else {
+                    state.states.unset(what);
+                }
+            }
+        });
+        let message = if mem::take(&mut self.wants_answer) {
+            Some(self.toplevel.send_configure())
+        } else {
+            self.toplevel.send_pending_configure()
+        };
+        self.agreement.ask(message, now.deal);
+    }
+}

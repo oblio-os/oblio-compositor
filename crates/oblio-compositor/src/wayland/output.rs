@@ -29,8 +29,11 @@ impl Wayland {
     /// Apps only hear of it when it's a new size.
     pub fn tell_screen_size(&self, size: Size<i32, Physical>) {
         let mode = Mode { size, refresh: 60_000 };
-        if self.output.current_mode() != Some(mode) {
+        let old = self.output.current_mode();
+        if old != Some(mode) {
             self.output.change_current_state(Some(mode), None, None, Some((0, 0).into()));
+            // A window has only one size, not a list to choose from like a real screen.
+            old.into_iter().for_each(|old| self.output.delete_mode(old));
         }
     }
 }

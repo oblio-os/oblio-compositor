@@ -1,15 +1,12 @@
+//! Everything together. Each part of the desktop has its own folder; here they meet: what there is to draw, what's under the
+//! mouse, and what a surface belongs to.
+
 mod app;
-mod app_window;
 mod owner;
 mod pictures;
-mod places;
-mod shapes;
-mod states;
-mod title_bars;
 mod under;
 mod wake;
-mod windows;
 
 pub use app::Oblio;
-pub use app_window::{AppWindow, Deal};
 pub use owner::Owner;
+pub use under::Under;

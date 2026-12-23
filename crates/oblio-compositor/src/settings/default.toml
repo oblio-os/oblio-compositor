@@ -26,7 +26,7 @@ inactive_color = "#444548"
 resize_area = 10
 
 [tiling]
-# Only for desktops with tiled windows. The empty space between two windows, in pixels: 0 to 60.
+# Only for tiled windows. The empty space between two windows, in pixels: 0 to 60.
 inner_gap = 10
 # The empty space between the windows and the edge of the screen, or a bar, in pixels: 0 to 60.
 outer_gap = 20

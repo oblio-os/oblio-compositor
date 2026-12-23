@@ -1,8 +1,4 @@
-use std::{
-    error::Error,
-    os::fd::{AsFd, OwnedFd},
-    sync::Arc,
-};
+use std::{error::Error, os::fd::AsFd, sync::Arc};
 
 use smithay::{
     backend::winit::{WinitEvent, WinitEventLoop},
@@ -17,7 +13,10 @@ use smithay::{
 };
 
 use super::Oblio;
-use crate::{settings, wayland::ClientState};
+use crate::{
+    settings::{self, News},
+    wayland::ClientState,
+};
 
 /// The things that wake us up. Until one of them happens, we sleep.
 pub fn up_for(
@@ -32,7 +31,8 @@ pub fn up_for(
         // The next picture asks for the size itself.
         WinitEvent::Resized { .. } | WinitEvent::Redraw => oblio.changed = true,
         WinitEvent::CloseRequested => oblio.closed = true,
-        _ => {}
+        WinitEvent::Focus(false) => oblio.let_go_of_keys(),
+        WinitEvent::Focus(true) => {}
     })
     .map_err(|failed| failed.error)?;
 
@@ -50,12 +50,13 @@ pub fn up_for(
     on.insert_source(Generic::new(talk, Interest::READ, Mode::Level), |_, _, _| Ok(PostAction::Continue))
         .map_err(|failed| failed.error)?;
 
-    // 4. The settings file changed. What the news is doesn't matter, we read the whole file.
+    // 4. The settings file changed. We read all of it again.
     match settings::watch() {
         Ok(news) => {
-            let read = |_, news: &mut NoIoDrop<OwnedFd>, oblio: &mut Oblio| {
-                while rustix::io::read(&**news, &mut [0; 4096]).is_ok_and(|read| read > 0) {}
-                oblio.read_settings();
+            let read = |_, news: &mut NoIoDrop<News>, oblio: &mut Oblio| {
+                if news.is_about_settings() {
+                    oblio.read_settings();
+                }
                 Ok(PostAction::Continue)
             };
             on.insert_source(Generic::new(news, Interest::READ, Mode::Level), read).map_err(|failed| failed.error)?;

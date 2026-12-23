@@ -1,3 +1,5 @@
+mod common;
+use common::{drag, open};
 use oblio_world::{Edges, Keeps, Margin, Panel, Place, World};
 
 const SCREEN: (i32, i32) = (1000, 600);
@@ -28,7 +30,7 @@ fn panels_on_the_sides_fit_between_the_ones_at_the_top_and_bottom() {
     assert_eq!(places[2], at(0, 0, 1000, 30));
     assert_eq!(places[3], at(300, 532, 400, 60));
     assert_eq!(places[4], at(800, 30, 200, 80));
-    assert_eq!(world.room, at(50, 30, 950, 502));
+    assert_eq!(world.room(), at(50, 30, 950, 502));
 }
 
 #[test]
@@ -36,10 +38,10 @@ fn a_panel_keeps_no_room_until_you_see_it_or_when_its_edge_isnt_clear() {
     let mut world = World::new();
     let bar = panel("lrt", (0, 30), Keeps::Room(30));
     let places = world.arrange(SCREEN, &[Panel { drawn: false, ..bar }]);
-    assert_eq!((places[0], world.room), (at(0, 0, 1000, 30), at(0, 0, 1000, 600)));
+    assert_eq!((places[0], world.room()), (at(0, 0, 1000, 30), at(0, 0, 1000, 600)));
     for edges in ["", "lt", "lr", "lrtb"] {
         world.arrange(SCREEN, &[panel(edges, (40, 40), Keeps::Room(40))]);
-        assert_eq!(world.room, at(0, 0, 1000, 600), "for {edges:?}");
+        assert_eq!(world.room(), at(0, 0, 1000, 600), "for {edges:?}");
     }
 }
 
@@ -47,8 +49,8 @@ fn a_panel_keeps_no_room_until_you_see_it_or_when_its_edge_isnt_clear() {
 fn windows_use_the_room_and_only_fullscreen_covers_the_panels() {
     let mut world = World::new();
     world.arrange(SCREEN, &[]);
-    let id = world.open(String::new());
-    world.move_window(id, 0, 0);
+    let id = open(&mut world);
+    drag(&mut world, id, (-9000, -9000));
     let bars = [panel("lrt", (0, 30), Keeps::Room(30)), panel("ltb", (50, 0), Keeps::Room(50))];
     world.arrange(SCREEN, &bars);
     // Its title bar would be under the bar.
@@ -65,8 +67,10 @@ fn windows_use_the_room_and_only_fullscreen_covers_the_panels() {
 }
 
 #[test]
-fn panels_that_dont_fit_leave_something() {
+fn a_panel_that_would_leave_nothing_gets_nothing() {
     let mut world = World::new();
-    world.arrange((100, 50), &[panel("lrt", (0, 80), Keeps::Room(80)), panel("ltb", (300, 0), Keeps::Room(300))]);
-    assert!(world.room.width >= 1 && world.room.height >= 1, "{:?}", world.room);
+    let far = Panel { margin: Margin { top: 9000, ..Margin::default() }, ..panel("lrt", (0, 30), Keeps::Room(30)) };
+    let bar = panel("lrb", (0, 40), Keeps::Room(40));
+    world.arrange(SCREEN, &[far, bar, panel("ltb", (1000, 0), Keeps::Room(1000))]);
+    assert_eq!(world.room(), at(0, 0, 1000, 560));
 }

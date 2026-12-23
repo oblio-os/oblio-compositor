@@ -60,7 +60,7 @@ impl Panel {
         Place { x, y, width, height }
     }
 
-    /// What's left of the room next to this panel.
+    /// What's left of the room next to this panel. One that would leave nothing gets nothing: windows go under or over it then.
     fn leaves(&self, side: Side, keeps: i32, room: Place) -> Place {
         let Place { mut x, mut y, mut width, mut height } = room;
         match side {
@@ -69,7 +69,7 @@ impl Panel {
             Side::Top => (y, height) = (y + keeps + self.margin.top, height - keeps - self.margin.top),
             Side::Bottom => height -= keeps + self.margin.bottom,
         }
-        Place { x, y, width: width.max(1), height: height.max(1) }
+        if width > 0 && height > 0 { Place { x, y, width, height } } else { room }
     }
 }
 

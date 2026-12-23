@@ -5,58 +5,83 @@ use smithay::{
     utils::{Logical, Point},
 };
 
-use super::{AppWindow, Oblio, Owner};
-use crate::{layer::Layer, screen::Drawing};
+use super::{Oblio, Owner};
+use crate::{layer::Layer, mouse::Over, screen::Drawing, window::AppWindow};
 
-/// What's under the mouse: whose it is, which part of it (a surface), and where that part starts.
+/// What's under the mouse.
+#[derive(Default)]
 pub struct Under {
-    pub owner: Owner,
-    pub part: WlSurface,
-    pub start: Point<f64, Logical>,
+    /// Whose it is. Nobody's, when it's only the background colour.
+    pub owner: Option<Owner>,
+    /// Something of ours that you can use there, like an edge.
+    pub over: Over,
+    /// Or something of a program: which part of it (a surface), and where that starts. Nothing where it doesn't want clicks.
+    pub part: Option<(WlSurface, Point<f64, Logical>)>,
 }
 
-// What you see in front, you click.
+// What you see in front, you click. This is the only place that decides what that is.
 impl Oblio {
-    pub fn under_mouse(&self) -> Option<Under> {
-        let window = |window: &AppWindow| {
-            let (fit, skip) = (self.fit(window)?, window.geometry().loc);
-            self.under(Owner::Window(window.id), window.surface.wl_surface(), fit, skip)
+    /// While a button is down, like when you select text, you're not looking for an edge.
+    pub fn under_mouse(&self, edges_too: bool) -> Under {
+        let (front, back) = self.visible_layers();
+        let popup_of =
+            |layer: &&Layer| self.popup_under(&Owner::Layer(layer.surface().clone()), self.layer_popups(layer));
+        let layer = |layer: &&Layer| {
+            let (owner, surface) = (Owner::Layer(layer.surface().clone()), layer.surface());
+            Some(Under {
+                part: Some(self.part_under(surface, layer.fit(), Point::default())?),
+                owner: Some(owner),
+                ..Under::default()
+            })
         };
-        self.over_windows_under_mouse()
-            .or_else(|| self.visible().into_iter().find_map(window))
-            .or_else(|| self.visible_layers().1.into_iter().find_map(|layer| self.layer_under(layer)))
+        let in_front = front.iter().chain(&back).find_map(popup_of).or_else(|| front.iter().find_map(layer));
+        in_front.or_else(|| self.window_under(edges_too)).or_else(|| back.iter().find_map(layer)).unwrap_or_default()
     }
 
-    /// Something in front of the window here, also of its border and title bar: a popup, or something on a layer.
-    pub fn over_windows_under_mouse(&self) -> Option<Under> {
-        let (front, back) = self.visible_layers();
-        let popups = |owner: Owner, popups: Vec<Drawing>| {
-            popups.into_iter().find_map(|popup| self.under(owner.clone(), &popup.surface, popup.fit, Point::default()))
-        };
-        let of_layer = |layer: &&Layer| popups(Owner::Layer(layer.surface().clone()), self.layer_popups(layer));
-        let on_layer = front.iter().chain(&back).find_map(of_layer);
-        if let Some(found) = on_layer.or_else(|| front.into_iter().find_map(|layer| self.layer_under(layer))) {
-            return Some(found);
-        }
-        let mouse = self.mouse.at.to_i32_floor::<i32>();
-        for window in self.visible() {
-            let found = popups(Owner::Window(window.id), self.window_popups(window));
-            // A popup of a window further back is behind this window.
-            if found.is_some() || self.shown(window).is_some_and(|place| place.contains(mouse.x, mouse.y)) {
-                return found;
+    fn window_under(&self, edges_too: bool) -> Option<Under> {
+        let (x, y) = self.mouse.at.to_i32_floor::<i32>().into();
+        let here = self.world.window_at(x, y);
+        let bar = here.and_then(|id| self.title_bar_at(id, x, y));
+        // You can grab an edge from outside its window too. Only the buttons on a title bar come first.
+        let edges_too = edges_too && !matches!(bar, Some(Over::Bar(_, Some(_))));
+
+        for id in self.world.visible() {
+            let (window, owner) = (self.window(id)?, Owner::Window(id));
+            if let Some(popup) = self.popup_under(&owner, self.window_popups(window)) {
+                return Some(popup);
+            }
+            let edges = self.world.edges_at(id, x, y, self.window_settings.resize_area).filter(|_| edges_too);
+            let over = edges.map(|edges| Over::Edge(id, edges)).or(bar.filter(|_| here == Some(id)));
+            if over.is_some() || here == Some(id) {
+                // A window is one thing, border and all: a click on it never goes to what's behind it.
+                let part = if over.is_none() { self.app_under(window, x, y) } else { None };
+                return Some(Under { owner: Some(owner), over: over.unwrap_or_default(), part });
             }
         }
         None
     }
 
-    fn layer_under(&self, layer: &Layer) -> Option<Under> {
-        self.under(Owner::Layer(layer.surface().clone()), layer.surface(), layer.fit(), Point::default())
+    /// The part of an app that you see here. What sticks out of its room is cut off.
+    fn app_under(&self, window: &AppWindow, x: i32, y: i32) -> Option<(WlSurface, Point<f64, Logical>)> {
+        let inside = self.world.frame_shown(window.id)?.inside(self.world.shown(window.id)?);
+        let fit = self.world.fit(window.id).filter(|_| inside.contains(x, y))?;
+        self.part_under(window.surface(), fit, window.geometry().loc)
+    }
+
+    fn popup_under(&self, owner: &Owner, popups: Vec<Drawing>) -> Option<Under> {
+        let part = popups.iter().find_map(|popup| self.part_under(&popup.surface, popup.fit, Point::default()))?;
+        Some(Under { owner: Some(owner.clone()), part: Some(part), ..Under::default() })
     }
 
     /// Is the mouse on this picture? Not where the app says that clicks go through.
-    fn under(&self, owner: Owner, surface: &WlSurface, fit: Fit, skip: Point<i32, Logical>) -> Option<Under> {
+    fn part_under(
+        &self,
+        surface: &WlSurface,
+        fit: Fit,
+        skip: Point<i32, Logical>,
+    ) -> Option<(WlSurface, Point<f64, Logical>)> {
         let at = Point::from(fit.in_picture(self.mouse.at.into())) + skip.to_f64();
         let (part, start) = under_from_surface_tree(surface, at, (0, 0), WindowSurfaceType::ALL)?;
-        Some(Under { owner, part, start: self.mouse.at - (at - start.to_f64()) })
+        Some((part, self.mouse.at - (at - start.to_f64())))
     }
 }

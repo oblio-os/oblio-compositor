@@ -3,7 +3,6 @@
 
 use std::{env, error::Error, fs, io, path::PathBuf};
 
-use oblio_world::TitleBars;
 use toml_edit::{DocumentMut, Item, TableLike, Value};
 
 use super::Settings;
@@ -15,6 +14,8 @@ pub const DEFAULT: &str = include_str!("default.toml");
 pub fn bring_up_to_date() -> Result<(), Box<dyn Error>> {
     match fs::read_to_string(path()?) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => write(DEFAULT),
+        // You hear about a mistake in it when we read it.
+        Ok(text) if text.parse::<DocumentMut>().is_err() => Ok(()),
         text => match with_missing_settings(&text?)? {
             Some(new) => write(&new),
             None => Ok(()),
@@ -88,9 +89,8 @@ pub fn save_title_bars(shown: bool) -> Result<(), Box<dyn Error>> {
     change(|text| with_title_bar(text, None, shown))
 }
 
-pub fn save_app_title_bar(app: &str, title_bars: &TitleBars) -> Result<(), Box<dyn Error>> {
-    let Some(shown) = title_bars.apps.get(app) else { return Ok(()) };
-    change(|text| with_title_bar(text, Some(app), *shown))
+pub fn save_app_title_bar(app: &str, shown: bool) -> Result<(), Box<dyn Error>> {
+    change(|text| with_title_bar(text, Some(app), shown))
 }
 
 fn change(new: impl Fn(&str) -> Result<String, Box<dyn Error>>) -> Result<(), Box<dyn Error>> {
@@ -131,9 +131,7 @@ fn set(table: &mut dyn TableLike, name: &str, shown: bool) {
 
 /// Written next to the file first, so that nobody ever reads half of it.
 fn write(text: &str) -> Result<(), Box<dyn Error>> {
-    let path = path()?;
-    // Some people keep the real file somewhere else, with a link to it here. The link stays.
-    let path = fs::canonicalize(&path).unwrap_or(path);
+    let path = real(path()?);
     if let Some(folder) = path.parent() {
         fs::create_dir_all(folder)?;
     }
@@ -141,6 +139,13 @@ fn write(text: &str) -> Result<(), Box<dyn Error>> {
     fs::write(&new, text)?;
     fs::rename(new, path)?;
     Ok(())
+}
+
+/// Some people keep the real file somewhere else, with a link to it here. The link stays, also when the real file isn't there
+/// (yet).
+pub fn real(path: PathBuf) -> PathBuf {
+    let link = || path.parent().zip(fs::read_link(&path).ok()).map(|(folder, to)| folder.join(to));
+    fs::canonicalize(&path).ok().or_else(link).unwrap_or(path)
 }
 
 pub fn path() -> Result<PathBuf, Box<dyn Error>> {

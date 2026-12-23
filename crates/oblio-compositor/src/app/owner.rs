@@ -26,13 +26,13 @@ impl Oblio {
         if self.layers.find(&root).is_some() {
             return Some(Owner::Layer(root));
         }
-        self.windows.iter().find(|window| *window.surface.wl_surface() == root).map(|window| Owner::Window(window.id))
+        self.window_of(&root).map(|window| Owner::Window(window.id))
     }
 
     /// Does this belong to something that you can't see now?
     pub fn is_hidden(&self, surface: &WlSurface) -> bool {
         match self.owner(surface) {
-            Some(Owner::Window(id)) => self.visible().iter().all(|window| window.id != id),
+            Some(Owner::Window(id)) => !self.world.visible().contains(&id),
             Some(Owner::Layer(root)) => {
                 let (front, back) = self.visible_layers();
                 front.iter().chain(&back).all(|layer| *layer.surface() != root)

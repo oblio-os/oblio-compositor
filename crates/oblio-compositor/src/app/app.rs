@@ -10,7 +10,7 @@ use smithay::{
     wayland::socket::ListeningSocketSource,
 };
 
-use super::{AppWindow, wake};
+use super::wake;
 use crate::{
     layer::{Layer, Layers},
     mouse::{Cursors, Mouse},
@@ -19,6 +19,7 @@ use crate::{
     settings::{self, CursorSettings, Settings, TitleBarSettings, WindowSettings},
     theme::Theme,
     wayland::Wayland,
+    window::AppWindow,
 };
 
 /// At most 250 pictures a second.
@@ -40,6 +41,8 @@ pub struct Oblio {
     pub layers: Layers,
     /// Something looks different, so a new picture is needed.
     pub changed: bool,
+    /// When the person last did something, in milliseconds. Apps get it with everything the mouse and the keyboard do.
+    pub time: u32,
     /// Our own window was closed.
     pub closed: bool,
     /// The app that Alt+Enter opens.
@@ -61,6 +64,7 @@ impl Oblio {
             popups: Popups::default(),
             layers: Layers::default(),
             changed: true,
+            time: 0,
             closed: false,
             app,
             socket,
@@ -100,7 +104,10 @@ impl Oblio {
                 let cursor = oblio.cursor();
                 screen.hide_other_cursor(&cursor);
                 for surface in oblio.surfaces() {
-                    screen.load(&surface)?;
+                    // Only this app has a problem. Everything else carries on.
+                    if let Err(error) = screen.load(&surface) {
+                        eprintln!("an app has a picture that can't be read: {error}");
+                    }
                 }
                 // The size can change any moment, so the slow work is done before we ask. Everything from here on uses this one:
                 // what we tell the apps, where things go, and what we draw on.
@@ -121,20 +128,20 @@ impl Oblio {
     pub fn read_settings(&mut self) {
         let now = Settings {
             theme: self.theme.clone(),
-            windows: self.window_settings.clone(),
-            gaps: self.world.gaps,
+            sizes: self.world.sizes,
+            window_settings: self.window_settings.clone(),
             title_bars: self.world.title_bars.clone(),
-            title_bar: self.title_bar_settings,
+            title_bar_settings: self.title_bar_settings,
             cursor: self.mouse.cursors.settings().clone(),
         };
         match settings::read(&now) {
             Ok(new) if new == now => {}
             Ok(new) => {
                 self.theme = new.theme;
-                self.window_settings = new.windows;
-                self.world.gaps = new.gaps;
+                self.world.sizes = new.sizes;
+                self.window_settings = new.window_settings;
                 self.world.title_bars = new.title_bars;
-                self.title_bar_settings = new.title_bar;
+                self.title_bar_settings = new.title_bar_settings;
                 if new.cursor != now.cursor {
                     self.mouse.cursors = Cursors::new(new.cursor);
                 }
@@ -161,17 +168,17 @@ impl Oblio {
         self.wayland.tell_screen_size(size);
     }
 
-    /// The world changed: give the keyboard and the pointer to the windows that should have them now.
+    /// The world changed: give the keyboard and the pointer to the windows that should have them now. Everything that changes the
+    /// world ends up here.
     pub fn world_changed(&mut self) {
         self.changed = true;
-        // You're in another window now, so you're done with the menu.
-        if self.popups.menu_is_old(self.world.keyboard()) {
+        if self.menu_is_old() {
             return self.close_menu();
         }
         let typing = self.keyboard_layer().map(Layer::surface);
-        let typing = typing.or_else(|| self.front().map(|window| window.surface.wl_surface())).cloned();
+        let typing = typing.or_else(|| self.in_use().and_then(|id| self.window(id)).map(AppWindow::surface)).cloned();
         let keyboard = self.wayland.keyboard.clone();
         keyboard.set_focus(self, typing, SERIAL_COUNTER.next_serial());
-        self.tell_pointer(0);
+        self.tell_pointer();
     }
 }

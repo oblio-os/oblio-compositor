@@ -3,10 +3,10 @@ use oblio_world::World;
 /// Desktop 1 has windows 1 and 2, desktop 2 has window 3. Desktop 2 is on screen.
 fn two_desktops() -> World {
     let mut world = World::new();
-    world.open(String::from("files"));
-    world.open(String::from("browser"));
+    world.open();
+    world.open();
     world.go_to(2);
-    world.open(String::from("terminal"));
+    world.open();
     world
 }
 
@@ -23,43 +23,43 @@ fn each_desktop_remembers_which_window_was_used_last() {
     world.go_to(1);
     world.use_window(1);
     world.go_to(2);
-    assert_eq!(world.keyboard(), Some(3));
+    assert_eq!(world.front(), Some(3));
     world.go_to(1);
-    assert_eq!(world.keyboard(), Some(1));
+    assert_eq!(world.front(), Some(1));
 }
 
 #[test]
-fn on_an_empty_desktop_no_window_has_the_keyboard() {
+fn on_an_empty_desktop_no_window_is_in_front() {
     let mut world = two_desktops();
     world.go_to(3);
-    assert_eq!(world.keyboard(), None);
+    assert_eq!(world.front(), None);
 }
 
 #[test]
 fn closing_the_last_window_of_a_desktop_stays_on_that_desktop() {
     let mut world = two_desktops();
     world.close(3);
-    assert_eq!(world.desktop, 2);
-    assert_eq!(world.keyboard(), None);
+    assert_eq!(world.desktop(), 2);
+    assert_eq!(world.front(), None);
 }
 
 #[test]
 fn using_a_window_on_another_desktop_goes_there() {
     let mut world = two_desktops();
     world.use_window(1);
-    assert_eq!(world.desktop, 1);
+    assert_eq!(world.desktop(), 1);
     assert_eq!(world.desktop_of(1), Some(1));
-    assert_eq!(world.keyboard(), Some(1));
+    assert_eq!(world.front(), Some(1));
 }
 
 #[test]
 fn previous_stays_on_this_desktop() {
     let mut world = two_desktops();
     world.use_previous();
-    assert_eq!((world.desktop, world.keyboard()), (2, Some(3)));
+    assert_eq!((world.desktop(), world.front()), (2, Some(3)));
     world.go_to(3);
     world.use_previous();
-    assert_eq!((world.desktop, world.keyboard()), (3, None));
+    assert_eq!((world.desktop(), world.front()), (3, None));
 }
 
 #[test]

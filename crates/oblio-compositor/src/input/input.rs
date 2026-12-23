@@ -1,10 +1,17 @@
-use smithay::backend::input::{InputBackend, InputEvent};
+use smithay::backend::input::{Event, InputBackend, InputEvent};
 
 use crate::app::Oblio;
 
 impl Oblio {
     /// The person did something: pressed a key, moved the mouse, clicked, scrolled.
     pub fn input<I: InputBackend>(&mut self, event: InputEvent<I>) {
+        self.time = match &event {
+            InputEvent::Keyboard { event } => event.time_msec(),
+            InputEvent::PointerMotionAbsolute { event } => event.time_msec(),
+            InputEvent::PointerButton { event } => event.time_msec(),
+            InputEvent::PointerAxis { event } => event.time_msec(),
+            _ => self.time,
+        };
         match event {
             InputEvent::Keyboard { event } => self.key::<I>(event),
             InputEvent::PointerMotionAbsolute { event } => self.moved::<I>(event),

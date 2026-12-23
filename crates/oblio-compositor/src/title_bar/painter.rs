@@ -91,13 +91,12 @@ impl Painter {
     }
 
     fn paint(&mut self, bar: &TitleBar, theme: &Theme) -> Canvas {
-        let (back, text) = (theme.bar(bar.in_use), if bar.in_use { theme.text } else { theme.text_dim });
+        let (back, text) = (theme.bar(bar.in_use), theme.text_on_bar(bar.in_use));
         let layout = Layout::new(bar.place.width, bar.place.height, &bar.look);
         let mut canvas = Canvas::filled(layout.width, layout.height, back);
 
         for (button, x) in layout.buttons() {
-            let lit = bar.lit.filter(|(lit, _)| *lit == button).map(|(_, pressed)| pressed);
-            paint_button(&mut canvas, &layout, bar, button, x, lit, text, theme);
+            paint_button(&mut canvas, &layout, bar, (button, x), theme);
         }
         if bar.look.show_title {
             self.paint_title(&mut canvas, &layout, bar, text);
@@ -150,19 +149,9 @@ impl Painter {
     }
 }
 
-/// An icon, in a circle while the pointer is on it. `lit` says whether you're pressing it.
-#[allow(clippy::too_many_arguments)]
-fn paint_button(
-    canvas: &mut Canvas,
-    layout: &Layout,
-    bar: &TitleBar,
-    button: Button,
-    x: i32,
-    lit: Option<bool>,
-    text: Color32F,
-    theme: &Theme,
-) {
-    let size = bar.look.fitting_icon(layout.height);
+/// An icon, in a circle while the pointer is on it. The button starts at x.
+fn paint_button(canvas: &mut Canvas, layout: &Layout, bar: &TitleBar, (button, x): (Button, i32), theme: &Theme) {
+    let size = layout.icon();
     let thick = icon::thickness(size);
     // All odd or all even, like the line: then the icon is exactly in the middle of its circle.
     let like_the_line = |size: i32| if (size - thick) % 2 == 0 { size } else { size + 1 };
@@ -170,8 +159,8 @@ fn paint_button(
     // A big icon gets a bigger circle, as far as the bar allows.
     let circle = like_the_line(layout.share(72).max(size * 3 / 2).min(layout.height - 2));
 
-    let mut color = text;
-    if let Some(pressed) = lit {
+    let mut color = theme.text_on_bar(bar.in_use);
+    if let Some((_, pressed)) = bar.lit.filter(|(lit, _)| *lit == button) {
         let closes = button == Button::Close;
         let behind = if closes { CLOSE } else { theme.hover() };
         let solid = behind.a() * if pressed { 0.8 } else { 1.0 };

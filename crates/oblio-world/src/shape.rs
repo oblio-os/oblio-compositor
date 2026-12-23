@@ -4,7 +4,7 @@ pub enum Shape {
     /// It doesn't: it has its own place and size.
     #[default]
     Normal,
-    /// Its part of a tiled desktop.
+    /// It shares the room with the other tiled windows.
     Tiled,
     /// All the room that the panels leave, with its border and title bar.
     Maximised,

@@ -1,4 +1,4 @@
-use oblio_world::{Place, Shape};
+use oblio_world::Shape;
 use smithay::{
     desktop::{PopupKind, find_popup_root_surface, get_popup_toplevel_coords},
     reexports::wayland_server::protocol::wl_surface::WlSurface,
@@ -6,7 +6,10 @@ use smithay::{
     wayland::shell::xdg::{PopupSurface, PositionerState},
 };
 
-use crate::app::{Oblio, Owner};
+use crate::{
+    app::{Oblio, Owner},
+    wayland::limited,
+};
 
 impl Oblio {
     /// An app wants a popup. Where it goes, the app hears when it asks, like for a window.
@@ -29,7 +32,7 @@ impl Oblio {
 
     /// The app wants its popup somewhere else.
     pub fn move_popup(&mut self, popup: &PopupSurface, wish: PositionerState, token: u32) {
-        popup.with_pending_state(|state| (state.geometry, state.positioner) = (wish.get_geometry(), wish));
+        popup.with_pending_state(|state| state.positioner = wish);
         self.place(popup);
         popup.send_repositioned(token);
     }
@@ -43,12 +46,19 @@ impl Oblio {
         let Some(corner) = self.corner(&owner) else { return };
         // A window's menu would be behind a bar, so it stays out of that room.
         let room = match owner {
-            Owner::Window(id) if self.world.shape(id) != Shape::Fullscreen => self.world.room,
-            _ => Place { x: 0, y: 0, width: self.world.screen.0, height: self.world.screen.1 },
+            Owner::Window(id) if self.world.shape(id) != Shape::Fullscreen => self.world.room(),
+            _ => self.world.screen(),
         };
         // The positioner counts from what the popup belongs to.
         let parent = corner + get_popup_toplevel_coords(&kind);
         let room = Rectangle::new(Point::from((room.x, room.y)) - parent, (room.width, room.height).into());
-        popup.with_pending_state(|state| state.geometry = state.positioner.get_unconstrained_geometry(room));
+        popup.with_pending_state(|state| {
+            let wish = &mut state.positioner;
+            wish.rect_size = limited(wish.rect_size).into();
+            wish.offset = limited(wish.offset).into();
+            wish.anchor_rect =
+                Rectangle::new(limited(wish.anchor_rect.loc).into(), limited(wish.anchor_rect.size).into());
+            state.geometry = wish.get_unconstrained_geometry(room);
+        });
     }
 }

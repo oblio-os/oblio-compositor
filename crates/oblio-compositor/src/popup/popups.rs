@@ -7,9 +7,10 @@ use smithay::{
 
 use super::menu::Menu;
 use crate::{
-    app::{AppWindow, Oblio, Owner},
+    app::{Oblio, Owner},
     layer::Layer,
     screen::Drawing,
+    window::AppWindow,
 };
 
 /// Which popups there are.
@@ -31,17 +32,12 @@ impl Popups {
     pub fn menu_of(&self) -> Option<&Owner> {
         self.menu.as_ref().map(|menu| &menu.owner)
     }
-
-    /// Did another window come in front since the menu opened?
-    pub fn menu_is_old(&self, in_front: Option<u64>) -> bool {
-        self.menu.as_ref().is_some_and(|menu| menu.in_front != in_front)
-    }
 }
 
 // The popups of something, the one in front first.
 impl Oblio {
     pub fn window_popups(&self, window: &AppWindow) -> Vec<Drawing> {
-        self.popups_of(&Owner::Window(window.id), window.surface.wl_surface())
+        self.popups_of(&Owner::Window(window.id), window.surface())
     }
 
     pub fn layer_popups(&self, layer: &Layer) -> Vec<Drawing> {
@@ -61,7 +57,7 @@ impl Oblio {
     /// Where its picture starts on the screen. Programs count from there when they say where a popup goes.
     pub(super) fn corner(&self, owner: &Owner) -> Option<Point<i32, Logical>> {
         let fit = match owner {
-            Owner::Window(id) => self.fit(self.window(*id)?)?,
+            Owner::Window(id) => self.world.fit(*id)?,
             Owner::Layer(surface) => self.layers.find(surface)?.fit(),
         };
         Some(Point::from(fit.corner) + Point::from(fit.start))

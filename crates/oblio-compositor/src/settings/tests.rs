@@ -1,6 +1,6 @@
 use super::{
     Settings,
-    file::{DEFAULT, with_missing_settings, with_title_bar},
+    file::{DEFAULT, real, with_missing_settings, with_title_bar},
 };
 
 #[test]
@@ -12,13 +12,12 @@ fn the_file_a_new_person_gets_says_what_the_defaults_are() {
 #[test]
 fn a_value_that_makes_no_sense_stays_as_it_was_and_the_rest_still_counts() {
     let mut now = Settings::default();
-    now.windows.border_width = 5;
+    now.sizes.border = 5;
     now.theme.accent = crate::theme::hex(0x3366FF);
     let text = "[theme]\naccent = \"#e6c7\"\n[windows]\nborder_width = \"thick\"\ncorner_radius = 500\nresize_area = -3\n[tiling]\ninner_gap = 0\nouter_gap = 900";
     let new = Settings::from_text(text, &now).unwrap();
-    assert_eq!((new.theme, new.gaps.inner, new.gaps.outer), (now.theme, 0, 60));
-    let new = new.windows;
-    assert_eq!((new.border_width, new.corner_radius, new.resize_area), (5, 24, 2));
+    assert_eq!((new.theme, new.sizes.inner_gap, new.sizes.outer_gap), (now.theme, 0, 60));
+    assert_eq!((new.sizes.border, new.window_settings.corner_radius, new.window_settings.resize_area), (5, 24, 2));
 }
 
 #[test]
@@ -93,4 +92,16 @@ fn titles_have_no_size_of_their_own_any_more() {
     assert!(!new.contains("title_size"), "{new}");
     assert_eq!(Settings::from_text(&new, &Settings::default()).unwrap().theme.text_size, 17);
     assert_eq!(with_missing_settings(&new).unwrap(), None);
+}
+
+#[test]
+fn a_link_stays_a_link_also_when_the_real_file_is_gone() {
+    let folder = std::env::temp_dir().join(format!("oblio-link-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let link = folder.join("desktop-settings.toml");
+    std::os::unix::fs::symlink("mine/real.toml", &link).unwrap();
+    let found = real(link);
+    std::fs::remove_dir_all(&folder).unwrap();
+    assert_eq!(found, folder.join("mine/real.toml"));
+    assert_eq!(real(folder.join("nothing")), folder.join("nothing"));
 }

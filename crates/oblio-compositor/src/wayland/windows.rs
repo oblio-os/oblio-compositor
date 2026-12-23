@@ -1,6 +1,6 @@
 // Windows open, close, and ask to be moved or resized.
 
-use oblio_world::{Edges, Shape};
+use oblio_world::{Edges, World};
 use smithay::{
     delegate_xdg_shell,
     reexports::{
@@ -11,29 +11,18 @@ use smithay::{
     wayland::shell::xdg::{Configure, PopupSurface, PositionerState, ToplevelSurface, XdgShellHandler, XdgShellState},
 };
 
-use crate::app::{AppWindow, Oblio};
+use crate::app::Oblio;
 
 impl XdgShellHandler for Oblio {
     fn xdg_shell_state(&mut self) -> &mut XdgShellState {
         &mut self.wayland.shell
     }
 
-    /// An app opened a window: put it in the world. What it should look like, the app hears when it asks.
     fn new_toplevel(&mut self, window: ToplevelSurface) {
-        // The app hasn't told us its name yet.
-        let id = self.world.open(String::new());
-        self.windows.push(AppWindow::new(id, window));
-        self.leave_layers();
-        self.world_changed();
+        self.new_window(window);
     }
-
     fn toplevel_destroyed(&mut self, window: ToplevelSurface) {
-        if let Some(at) = self.windows.iter().position(|open| open.surface == window) {
-            let gone = self.windows.remove(at);
-            self.world.close(gone.id);
-            self.mouse.held = self.mouse.held.filter(|held| held.window() != gone.id);
-            self.world_changed();
-        }
+        self.window_closed(window.wl_surface());
     }
 
     /// The app says you're dragging its title bar.
@@ -59,36 +48,35 @@ impl XdgShellHandler for Oblio {
 
     // The app's own buttons, or a key like F11.
     fn minimize_request(&mut self, window: ToplevelSurface) {
-        if let Some(id) = self.id_of(&window) {
-            self.minimise(id);
-        }
+        self.app_wants(&window, World::minimise);
     }
     fn maximize_request(&mut self, window: ToplevelSurface) {
-        self.app_wants(&window, Shape::Maximised, true);
+        self.app_wants_maximised(&window, true);
     }
     fn unmaximize_request(&mut self, window: ToplevelSurface) {
-        self.app_wants(&window, Shape::Maximised, false);
+        self.app_wants_maximised(&window, false);
     }
+    // Games may start fullscreen.
     fn fullscreen_request(&mut self, window: ToplevelSurface, _screen: Option<WlOutput>) {
-        self.app_wants(&window, Shape::Fullscreen, true);
+        self.app_wants(&window, |world, id| world.fullscreen(id, true));
     }
     fn unfullscreen_request(&mut self, window: ToplevelSurface) {
-        self.app_wants(&window, Shape::Fullscreen, false);
+        self.app_wants(&window, |world, id| world.fullscreen(id, false));
     }
 
     fn app_id_changed(&mut self, window: ToplevelSurface) {
-        self.learn_about(&window);
+        self.learn_about(window.wl_surface());
     }
     fn title_changed(&mut self, window: ToplevelSurface) {
-        self.learn_about(&window);
+        self.learn_about(window.wl_surface());
     }
 
     /// The app got our message, so it may get the next one.
     fn ack_configure(&mut self, surface: WlSurface, message: Configure) {
         if let Configure::Toplevel(message) = message
-            && let Some(window) = self.windows.iter_mut().find(|window| *window.surface.wl_surface() == surface)
+            && let Some(window) = self.window_of_mut(&surface)
         {
-            window.answered(message.serial);
+            window.agreement.answered(message.serial);
         }
         self.changed = true;
     }
@@ -112,25 +100,26 @@ delegate_xdg_shell!(Oblio);
 impl Oblio {
     /// The window's number, but only while you really hold a mouse button on it. An app can't drag things by itself.
     fn held(&self, window: &ToplevelSurface, serial: Serial) -> Option<u64> {
-        let id = self.id_of(window)?;
+        let id = self.window_of(window.wl_surface())?.id;
         self.wayland.pointer.has_grab(serial).then_some(id)
     }
 
-    fn id_of(&self, window: &ToplevelSurface) -> Option<u64> {
-        self.windows.iter().find(|open| open.surface == *window).map(|open| open.id)
+    /// The app asks to change the shape of its window.
+    fn app_wants(&mut self, window: &ToplevelSurface, change: impl Fn(&mut World, u64)) {
+        if let Some(window) = self.window_of_mut(window.wl_surface()) {
+            window.wants_answer = true;
+            let id = window.id;
+            change(&mut self.world, id);
+            self.world_changed();
+        }
     }
 
-    /// Games may start fullscreen. But an app can't open maximised by itself: that only works once its window is there.
-    fn app_wants(&mut self, window: &ToplevelSurface, shape: Shape, on: bool) {
-        let Some(id) = self.id_of(window) else { return };
-        match shape {
-            Shape::Fullscreen => self.world.fullscreen(id, on),
-            Shape::Maximised if self.window(id).is_some_and(AppWindow::is_drawn) => self.world.maximise(id, on),
-            _ => {}
-        }
-        if let Some(window) = self.windows.iter_mut().find(|open| open.id == id) {
-            window.wants_answer = true;
-        }
-        self.world_changed();
+    /// An app can't open maximised by itself: that only works once its window is there.
+    fn app_wants_maximised(&mut self, window: &ToplevelSurface, on: bool) {
+        self.app_wants(window, |world, id| {
+            if world.shown(id).is_some() {
+                world.maximise(id, on);
+            }
+        });
     }
 }

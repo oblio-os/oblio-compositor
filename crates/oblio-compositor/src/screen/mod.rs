@@ -1,3 +1,5 @@
+//! Draws one finished picture of everything, and decides nothing: what goes where comes in a `Scene`.
+
 mod border;
 mod cursor;
 mod screen;

@@ -44,7 +44,8 @@ impl Oblio {
         let news = self.layers.all[at].learn();
         let layer = &self.layers.all[at];
         if !layer.is_drawn() && !was_drawn && !layer.is_told() {
-            self.arrange(self.world.screen);
+            let screen = self.world.screen();
+            self.arrange((screen.width, screen.height));
             self.layers.all[at].tell_size();
         } else if news {
             // It may keep other room now, or want the keyboard.
@@ -67,18 +68,18 @@ impl Oblio {
     /// Everything gets its place on a screen of this size, and windows the room that's left.
     pub fn arrange(&mut self, screen: (i32, i32)) {
         let panels: Vec<_> = self.layers.all.iter().map(Layer::panel).collect();
-        let before = (self.world.screen, self.world.room);
+        let before = (self.world.screen(), self.world.room());
         let mut moved = false;
         for (layer, place) in self.layers.all.iter_mut().zip(self.world.arrange(screen, &panels)) {
             moved |= layer.place != place;
             layer.place = place;
         }
-        if before.0 != screen {
+        if before.0 != self.world.screen() {
             // It was made to fit the old screen.
             self.close_menu();
         }
-        if moved || before != (self.world.screen, self.world.room) {
-            self.tell_pointer(0);
+        if moved || before != (self.world.screen(), self.world.room()) {
+            self.look_again();
         }
     }
 
@@ -86,7 +87,7 @@ impl Oblio {
     /// be over everything, and what you're typing in.
     pub fn visible_layers(&self) -> (Vec<&Layer>, Vec<&Layer>) {
         let (over, top) = (self.layers.on(Level::Overlay), self.layers.on(Level::Top));
-        if self.fullscreen_in_front() {
+        if self.world.shows_fullscreen() {
             let typing = self.keyboard_layer().map(Layer::surface);
             return (over.chain(top.filter(|layer| Some(layer.surface()) == typing)).collect(), Vec::new());
         }

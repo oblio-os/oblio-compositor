@@ -1,46 +1,44 @@
 use smithay::{
-    backend::input::{AbsolutePositionEvent, Axis, Event, InputBackend, PointerAxisEvent},
+    backend::input::{AbsolutePositionEvent, Axis, InputBackend, PointerAxisEvent},
     input::pointer::{AxisFrame, CursorImageStatus, MotionEvent},
     utils::SERIAL_COUNTER,
 };
 
 use super::{Held, Over};
-use crate::app::Oblio;
+use crate::app::{Oblio, Under};
 
 impl Oblio {
     pub fn moved<I: InputBackend>(&mut self, event: I::PointerMotionAbsoluteEvent) {
-        self.mouse.at = event.position_transformed(self.world.screen.into());
+        let screen = self.world.screen();
+        self.mouse.at = event.position_transformed((screen.width, screen.height).into());
         self.changed |= self.cursor_status() != CursorImageStatus::Hidden;
-        self.tell_pointer(event.time_msec());
+        self.tell_pointer();
     }
 
     /// Look again at what the mouse is on, and tell the app there. The mouse moved, or something under it did.
-    pub fn tell_pointer(&mut self, time: u32) {
+    pub fn tell_pointer(&mut self) {
+        self.let_go_of_what_changed();
         let pointer = self.wayland.pointer.clone();
-        let over = match self.mouse.held {
-            Some(Held::Button(..)) => self.bar_under_mouse(),
-            // During a click, like when you select text, you're not looking for an edge.
-            _ if !self.mouse.down.is_empty() => Over::Else,
-            _ if self.over_windows_under_mouse().is_some() => Over::Else,
-            _ => self.edge_under_mouse().map_or_else(|| self.bar_under_mouse(), |(id, edges)| Over::Edge(id, edges)),
-        };
+        let (free, on_a_button) = (self.mouse.down.is_empty(), matches!(self.mouse.held, Some(Held::Button(..))));
+        let Under { over, part, .. } = self.under_mouse(free);
+        // During a click, only what you clicked can be lit.
+        let over = if free || on_a_button { over } else { Over::Else };
         self.changed |= over != self.mouse.over;
         self.mouse.over = over;
 
-        // On something of ours, no app hears of it.
-        let under = if over == Over::Else { self.under_mouse() } else { None };
-        let under = under.map(|under| (under.part, under.start));
-        let event = MotionEvent { location: self.mouse.at, serial: SERIAL_COUNTER.next_serial(), time };
-        pointer.motion(self, under, &event);
+        let event = MotionEvent { location: self.mouse.at, serial: SERIAL_COUNTER.next_serial(), time: self.time };
+        pointer.motion(self, part, &event);
         pointer.frame(self);
     }
 
-    fn bar_under_mouse(&self) -> Over {
-        self.title_bar_under_mouse().map_or(Over::Else, |(id, button)| Over::Bar(id, button))
+    /// Something on the screen changed, so it has to be drawn, and something else can be under the pointer.
+    pub fn look_again(&mut self) {
+        self.changed = true;
+        self.tell_pointer();
     }
 
     pub fn scrolled<I: InputBackend>(&mut self, event: I::PointerAxisEvent) {
-        let mut scroll = AxisFrame::new(event.time_msec()).source(event.source());
+        let mut scroll = AxisFrame::new(self.time).source(event.source());
         for axis in [Axis::Horizontal, Axis::Vertical] {
             // A wheel counts in steps of 120; a touchpad gives the distance itself.
             let steps = event.amount_v120(axis);

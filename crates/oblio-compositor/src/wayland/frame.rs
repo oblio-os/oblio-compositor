@@ -57,8 +57,9 @@ impl Oblio {
     }
 
     fn wants_its_own_bar(&mut self, surface: &WlSurface, its_own: bool) {
-        if let Some(window) = self.windows.iter().find(|window| window.surface.wl_surface() == surface) {
-            self.world.draws_its_own_bar(window.id, its_own);
+        if let Some(window) = self.window_of(surface) {
+            let id = window.id;
+            self.world.draws_its_own_bar(id, its_own);
             self.changed = true;
         }
     }

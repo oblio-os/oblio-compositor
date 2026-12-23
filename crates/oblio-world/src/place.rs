@@ -30,18 +30,19 @@ impl Place {
         Self { x: self.x + edge, y: self.y + edge, width: left(self.width), height: left(self.height) }
     }
 
-    /// Its left and right half, or its upper and lower half, with a gap between them.
-    pub fn halves(self, side_by_side: bool, gap: i32) -> (Self, Self) {
-        // Of an odd number, the second half gets the last pixel.
-        let half = |length: i32| {
-            let first = ((length - gap) / 2).max(0);
-            (first, (length - gap - first).max(0))
+    /// Two parts of it next to each other, or one above the other, with a gap between them. The first gets this share: 0.5 is
+    /// half.
+    pub fn split(self, side_by_side: bool, share: f64, gap: i32) -> (Self, Self) {
+        let parts = |length: i32| {
+            let both = (length - gap).max(0);
+            let first = (f64::from(both) * share).round() as i32;
+            (first, both - first)
         };
         if side_by_side {
-            let (left, right) = half(self.width);
+            let (left, right) = parts(self.width);
             (Self { width: left, ..self }, Self { x: self.x + left + gap, width: right, ..self })
         } else {
-            let (upper, lower) = half(self.height);
+            let (upper, lower) = parts(self.height);
             (Self { height: upper, ..self }, Self { y: self.y + upper + gap, height: lower, ..self })
         }
     }
@@ -87,6 +88,17 @@ impl Place {
             _ if nearest == right => Edges { right: true, ..edges },
             _ if nearest == top => Edges { top: true, ..edges },
             _ => Edges { bottom: true, ..edges },
+        }
+    }
+
+    /// The same when only some edges can be pulled: of left and right the nearest one that can, and of top and bottom too.
+    pub fn nearest_of(self, can: Edges, x: i32, y: i32) -> Edges {
+        let (on_left, on_top) = (x - self.x < self.width / 2, y - self.y < self.height / 2);
+        Edges {
+            left: can.left && (on_left || !can.right),
+            right: can.right && (!on_left || !can.left),
+            top: can.top && (on_top || !can.bottom),
+            bottom: can.bottom && (!on_top || !can.top),
         }
     }
 

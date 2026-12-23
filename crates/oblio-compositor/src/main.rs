@@ -12,10 +12,17 @@ mod settings;
 mod theme;
 mod title_bar;
 mod wayland;
+mod window;
 
-use std::error::Error;
+use std::process::ExitCode;
 
-fn main() -> Result<(), Box<dyn Error>> {
-    let app = std::env::args().nth(1).ok_or("which app should I open? for example: oblio-compositor konsole")?;
-    app::Oblio::run(app)
+fn main() -> ExitCode {
+    let app = std::env::args().nth(1).ok_or("which app should I open? for example: oblio-compositor konsole".into());
+    match app.and_then(app::Oblio::run) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("oblio-compositor: {error}");
+            ExitCode::FAILURE
+        }
+    }
 }

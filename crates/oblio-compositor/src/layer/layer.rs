@@ -2,7 +2,6 @@ use std::mem;
 
 use oblio_world::{Edges, Fit, Keeps, Margin, Panel, Place};
 use smithay::{
-    backend::renderer::utils::with_renderer_surface_state,
     reexports::wayland_server::protocol::wl_surface::WlSurface,
     utils::Serial,
     wayland::{
@@ -12,6 +11,8 @@ use smithay::{
         },
     },
 };
+
+use crate::wayland::{drawn_size, limited};
 
 /// One thing on a layer.
 pub struct Layer {
@@ -101,12 +102,11 @@ impl Layer {
 
     /// Where its picture goes. Where we decide the size, the last picture is stretched along until it has drawn a new one.
     pub fn fit(&self) -> Fit {
-        let Place { x, y, width, height } = self.place;
-        let stretch =
-            |ours: bool, now: i32, drawn: i32| if ours { f64::from(now) / f64::from(drawn.max(1)) } else { 1.0 };
-        let size = drawn_size(self.surface()).unwrap_or((width, height));
-        let (wide, tall) = (self.about.wants.0 == 0, self.about.wants.1 == 0);
-        Fit { stretch: (stretch(wide, width, size.0), stretch(tall, height, size.1)), ..Fit::exact((x, y)) }
+        let Place { width, height, .. } = self.place;
+        let drawn = drawn_size(self.surface()).unwrap_or((width, height));
+        let drawn_for = |wants: i32, place: i32, drawn: i32| if wants == 0 { drawn } else { place };
+        let (wide, tall) = self.about.wants;
+        Fit::new(self.place, (drawn_for(wide, width, drawn.0), drawn_for(tall, height, drawn.1)), drawn)
     }
 }
 
@@ -121,20 +121,21 @@ impl About {
             top: on(Anchor::TOP),
             bottom: on(Anchor::BOTTOM),
         };
-        let wants: (i32, i32) = said.size.into();
+        let wants = limited(said.size);
+        let margin = |wants: i32| limited((wants, 0)).0;
         let drawn = drawn_size(surface.wl_surface());
         let size = |wants: i32, drawn: Option<i32>| if wants == 0 { 0 } else { drawn.unwrap_or(wants) };
         let panel = Panel {
             edges,
             size: (size(wants.0, drawn.map(|drawn| drawn.0)), size(wants.1, drawn.map(|drawn| drawn.1))),
             margin: Margin {
-                left: said.margin.left,
-                right: said.margin.right,
-                top: said.margin.top,
-                bottom: said.margin.bottom,
+                left: margin(said.margin.left),
+                right: margin(said.margin.right),
+                top: margin(said.margin.top),
+                bottom: margin(said.margin.bottom),
             },
             keeps: match said.exclusive_zone {
-                ExclusiveZone::Exclusive(pixels) => Keeps::Room(pixels.min(i32::from(i16::MAX) as u32) as i32),
+                ExclusiveZone::Exclusive(pixels) => Keeps::Room(margin(pixels.try_into().unwrap_or(i32::MAX))),
                 ExclusiveZone::Neutral => Keeps::Nothing,
                 ExclusiveZone::DontCare => Keeps::NothingAndIgnoresOthers,
             },
@@ -142,8 +143,4 @@ impl About {
         };
         Self { level: said.layer, keyboard: said.keyboard_interactivity, wants, panel }
     }
-}
-
-fn drawn_size(surface: &WlSurface) -> Option<(i32, i32)> {
-    with_renderer_surface_state(surface, |state| state.surface_size()).flatten().map(Into::into)
 }

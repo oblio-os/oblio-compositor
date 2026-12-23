@@ -40,6 +40,10 @@ impl Theme {
         Color32F::new(self.surface.r() * part, self.surface.g() * part, self.surface.b() * part, 1.0)
     }
 
+    pub fn text_on_bar(&self, in_use: bool) -> Color32F {
+        if in_use { self.text } else { self.text_dim }
+    }
+
     /// Behind a button under the pointer: a little of the text's colour, so you see it on any surface.
     pub fn hover(&self) -> Color32F {
         Color32F::new(self.text.r(), self.text.g(), self.text.b(), 0.12)

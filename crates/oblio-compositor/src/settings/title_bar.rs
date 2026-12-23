@@ -1,7 +1,6 @@
-/// How title bars look, for windows that have one.
+/// How title bars look, for windows that have one. How tall they are is one of the world's `Sizes`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TitleBarSettings {
-    pub height: i32,
     pub show_title: bool,
     pub icon_size: i32,
     pub buttons: ButtonSide,
@@ -16,14 +15,7 @@ pub enum ButtonSide {
 
 impl Default for TitleBarSettings {
     fn default() -> Self {
-        Self { height: 32, show_title: true, icon_size: 11, buttons: ButtonSide::Right }
-    }
-}
-
-impl TitleBarSettings {
-    /// An icon, but never so big that it leaves its circle.
-    pub fn fitting_icon(&self, bar_height: i32) -> i32 {
-        self.icon_size.min(bar_height * 6 / 10)
+        Self { show_title: true, icon_size: 11, buttons: ButtonSide::Right }
     }
 }
 
