@@ -21,7 +21,7 @@ impl Oblio {
             Some(Held::Button(..)) => self.bar_under_mouse(),
             // During a click, like when you select text, you're not looking for an edge.
             _ if !self.mouse.down.is_empty() => Over::Else,
-            _ if self.popup_under_mouse().is_some() => Over::Else,
+            _ if self.over_windows_under_mouse().is_some() => Over::Else,
             _ => self.edge_under_mouse().map_or_else(|| self.bar_under_mouse(), |(id, edges)| Over::Edge(id, edges)),
         };
         self.changed |= over != self.mouse.over;
@@ -29,7 +29,7 @@ impl Oblio {
 
         // On something of ours, no app hears of it.
         let under = if over == Over::Else { self.under_mouse() } else { None };
-        let under = under.map(|(_, surface, start)| (surface, start));
+        let under = under.map(|under| (under.part, under.start));
         let event = MotionEvent { location: self.mouse.at, serial: SERIAL_COUNTER.next_serial(), time };
         pointer.motion(self, under, &event);
         pointer.frame(self);

@@ -1,0 +1,72 @@
+use oblio_world::{Edges, Keeps, Margin, Panel, Place, World};
+
+const SCREEN: (i32, i32) = (1000, 600);
+
+fn at(x: i32, y: i32, width: i32, height: i32) -> Place {
+    Place { x, y, width, height }
+}
+
+/// "ltr" sticks to the left, the top and the right.
+fn panel(edges: &str, size: (i32, i32), keeps: Keeps) -> Panel {
+    let on = |edge| edges.contains(edge);
+    let edges = Edges { left: on('l'), right: on('r'), top: on('t'), bottom: on('b') };
+    Panel { edges, size, keeps, margin: Margin::default(), drawn: true }
+}
+
+#[test]
+fn panels_on_the_sides_fit_between_the_ones_at_the_top_and_bottom() {
+    let mut world = World::new();
+    // In the order they opened: the side came first, and still gives way.
+    let side = panel("ltb", (50, 0), Keeps::Room(50));
+    let wallpaper = panel("lrtb", (0, 0), Keeps::NothingAndIgnoresOthers);
+    let bar = panel("lrt", (0, 30), Keeps::Room(30));
+    let dock = Panel { margin: Margin { bottom: 8, ..Margin::default() }, ..panel("b", (400, 60), Keeps::Room(60)) };
+    let message = panel("rt", (200, 80), Keeps::Nothing);
+    let places = world.arrange(SCREEN, &[side, wallpaper, bar, dock, message]);
+    assert_eq!(places[0], at(0, 30, 50, 502));
+    assert_eq!(places[1], at(0, 0, 1000, 600));
+    assert_eq!(places[2], at(0, 0, 1000, 30));
+    assert_eq!(places[3], at(300, 532, 400, 60));
+    assert_eq!(places[4], at(800, 30, 200, 80));
+    assert_eq!(world.room, at(50, 30, 950, 502));
+}
+
+#[test]
+fn a_panel_keeps_no_room_until_you_see_it_or_when_its_edge_isnt_clear() {
+    let mut world = World::new();
+    let bar = panel("lrt", (0, 30), Keeps::Room(30));
+    let places = world.arrange(SCREEN, &[Panel { drawn: false, ..bar }]);
+    assert_eq!((places[0], world.room), (at(0, 0, 1000, 30), at(0, 0, 1000, 600)));
+    for edges in ["", "lt", "lr", "lrtb"] {
+        world.arrange(SCREEN, &[panel(edges, (40, 40), Keeps::Room(40))]);
+        assert_eq!(world.room, at(0, 0, 1000, 600), "for {edges:?}");
+    }
+}
+
+#[test]
+fn windows_use_the_room_and_only_fullscreen_covers_the_panels() {
+    let mut world = World::new();
+    world.arrange(SCREEN, &[]);
+    let id = world.open(String::new());
+    world.move_window(id, 0, 0);
+    let bars = [panel("lrt", (0, 30), Keeps::Room(30)), panel("ltb", (50, 0), Keeps::Room(50))];
+    world.arrange(SCREEN, &bars);
+    // Its title bar would be under the bar.
+    assert_eq!(world.place(id).unwrap().y, 30);
+    world.maximise(id, true);
+    assert_eq!(world.place(id), Some(at(50, 30, 950, 570)));
+    world.fullscreen(id, true);
+    assert_eq!(world.place(id), Some(at(0, 0, 1000, 600)));
+    // The bars go away, and everything is as it was.
+    world.fullscreen(id, false);
+    world.maximise(id, false);
+    world.arrange(SCREEN, &[]);
+    assert_eq!(world.place(id).unwrap().y, 0);
+}
+
+#[test]
+fn panels_that_dont_fit_leave_something() {
+    let mut world = World::new();
+    world.arrange((100, 50), &[panel("lrt", (0, 80), Keeps::Room(80)), panel("ltb", (300, 0), Keeps::Room(300))]);
+    assert!(world.room.width >= 1 && world.room.height >= 1, "{:?}", world.room);
+}

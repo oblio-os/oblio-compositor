@@ -23,6 +23,7 @@ impl XdgShellHandler for Oblio {
         // The app hasn't told us its name yet.
         let id = self.world.open(String::new());
         self.windows.push(AppWindow::new(id, window));
+        self.leave_layers();
         self.world_changed();
     }
 

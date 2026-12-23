@@ -3,6 +3,7 @@
 
 mod clipboard;
 mod frame;
+mod layers;
 mod output;
 mod seat;
 mod surfaces;

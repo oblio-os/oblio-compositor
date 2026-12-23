@@ -12,6 +12,7 @@ use smithay::{
 
 use super::{AppWindow, wake};
 use crate::{
+    layer::{Layer, Layers},
     mouse::{Cursors, Mouse},
     popup::Popups,
     screen::Screen,
@@ -36,6 +37,7 @@ pub struct Oblio {
     pub wayland: Wayland,
     pub mouse: Mouse,
     pub popups: Popups,
+    pub layers: Layers,
     /// Something looks different, so a new picture is needed.
     pub changed: bool,
     /// Our own window was closed.
@@ -57,6 +59,7 @@ impl Oblio {
             wayland: Wayland::new(display)?,
             mouse: Mouse::new(Cursors::new(CursorSettings::default())),
             popups: Popups::default(),
+            layers: Layers::default(),
             changed: true,
             closed: false,
             app,
@@ -105,7 +108,8 @@ impl Oblio {
                 oblio.resize(size);
                 oblio.changed = false;
                 oblio.tell_apps_their_state();
-                screen.draw(size, &oblio.theme, &oblio.pictures(), &cursor)?;
+                oblio.tell_layers_their_size();
+                screen.draw(size, &oblio.theme, &oblio.scene(), &cursor)?;
                 oblio.tell_apps_drawn(start.elapsed());
             }
             display.flush_clients()?;
@@ -149,12 +153,7 @@ impl Oblio {
 
     /// The screen has this size now. The world is the one that remembers it.
     fn resize(&mut self, size: Size<i32, Physical>) {
-        if self.world.screen != (size.w, size.h) {
-            self.world.screen = (size.w, size.h);
-            // It was made to fit the old screen.
-            self.close_menu();
-            self.tell_pointer(0);
-        }
+        self.arrange(size.into());
         self.wayland.tell_screen_size(size);
     }
 
@@ -162,12 +161,13 @@ impl Oblio {
     pub fn world_changed(&mut self) {
         self.changed = true;
         // You're in another window now, so you're done with the menu.
-        if self.popups.menu_of().is_some_and(|window| self.world.keyboard() != Some(window)) {
+        if self.popups.menu_is_old(self.world.keyboard()) {
             return self.close_menu();
         }
-        let front = self.front().map(|window| window.surface.wl_surface().clone());
+        let typing = self.keyboard_layer().map(Layer::surface);
+        let typing = typing.or_else(|| self.front().map(|window| window.surface.wl_surface())).cloned();
         let keyboard = self.wayland.keyboard.clone();
-        keyboard.set_focus(self, front, SERIAL_COUNTER.next_serial());
+        keyboard.set_focus(self, typing, SERIAL_COUNTER.next_serial());
         self.tell_pointer(0);
     }
 }

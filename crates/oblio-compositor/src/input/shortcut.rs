@@ -36,7 +36,7 @@ impl Shortcut {
 
 impl Oblio {
     pub(super) fn shortcut(&mut self, shortcut: Shortcut) {
-        let in_use = self.world.keyboard();
+        let in_use = self.in_use();
         match shortcut {
             Shortcut::OpenApp => self.open_app(),
             Shortcut::Previous => self.world.use_previous(),
@@ -54,6 +54,7 @@ impl Oblio {
                 }
             }
         }
+        self.leave_layers();
         self.world_changed();
     }
 }

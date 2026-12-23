@@ -53,7 +53,7 @@ impl Oblio {
         window.surface.with_pending_state(|state| {
             state.size = room.map(Into::into);
             let about = [
-                (State::Activated, self.world.keyboard() == Some(id)),
+                (State::Activated, self.in_use() == Some(id)),
                 (State::Resizing, self.is_resizing(id)),
                 (State::Maximized, frame.shape == Shape::Maximised),
                 (State::Fullscreen, frame.shape == Shape::Fullscreen),

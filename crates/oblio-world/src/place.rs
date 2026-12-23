@@ -1,6 +1,6 @@
 use crate::Edges;
 
-/// How much of a window always stays on the screen, so you can grab it and pull it back.
+/// How much of a window always stays in the room for windows, so you can grab it and pull it back.
 const REACH_WIDTH: i32 = 100;
 const REACH_HEIGHT: i32 = 40;
 
@@ -17,10 +17,10 @@ pub struct Place {
 }
 
 impl Place {
-    /// The nearest place where enough of the window is on the screen. Its top edge never goes above the screen.
-    pub fn reachable(self, screen: (i32, i32)) -> Self {
-        let x = self.x.min(screen.0 - REACH_WIDTH).max(REACH_WIDTH - self.width);
-        let y = self.y.min(screen.1 - REACH_HEIGHT).max(0);
+    /// The nearest place where enough of the window is in this room. Its top edge never goes above it.
+    pub fn reachable(self, room: Self) -> Self {
+        let x = self.x.min(room.x + room.width - REACH_WIDTH).max(room.x + REACH_WIDTH - self.width);
+        let y = self.y.min(room.y + room.height - REACH_HEIGHT).max(room.y);
         Self { x, y, ..self }
     }
 
@@ -70,17 +70,17 @@ impl Place {
 
     /// Pull some edges by this much. The opposite edges never move: a pulled edge stops when the window gets too small, or
     /// when the window would go out of reach.
-    pub fn pulled(self, edges: Edges, by: (i32, i32), smallest: (i32, i32), screen: (i32, i32)) -> Self {
+    pub fn pulled(self, edges: Edges, by: (i32, i32), smallest: (i32, i32), room: Self) -> Self {
         let (mut left, mut top) = (self.x, self.y);
         let (mut right, mut bottom) = (self.x + self.width, self.y + self.height);
 
         if edges.left {
-            left = (left + by.0).min(right - smallest.0).min(screen.0 - REACH_WIDTH);
+            left = (left + by.0).min(right - smallest.0).min(room.x + room.width - REACH_WIDTH);
         } else if edges.right {
-            right = (right + by.0).max(left + smallest.0).max(REACH_WIDTH);
+            right = (right + by.0).max(left + smallest.0).max(room.x + REACH_WIDTH);
         }
         if edges.top {
-            top = (top + by.1).min(bottom - smallest.1).min(screen.1 - REACH_HEIGHT).max(0);
+            top = (top + by.1).min(bottom - smallest.1).min(room.y + room.height - REACH_HEIGHT).max(room.y);
         } else if edges.bottom {
             bottom = (bottom + by.1).max(top + smallest.1);
         }

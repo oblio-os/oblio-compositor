@@ -13,6 +13,7 @@ use smithay::{
         selection::data_device::DataDeviceState,
         shell::{
             kde::decoration::KdeDecorationState,
+            wlr_layer::WlrLayerShellState,
             xdg::{XdgShellState, decoration::XdgDecorationState},
         },
         shm::ShmState,
@@ -27,6 +28,7 @@ pub struct Wayland {
     pub(super) display: DisplayHandle,
     pub(super) compositor: CompositorState,
     pub(super) shell: XdgShellState,
+    pub(super) layers: WlrLayerShellState,
     pub(super) shm: ShmState,
     pub(super) seats: SeatState<Oblio>,
     pub(super) clipboard: DataDeviceState,
@@ -51,6 +53,7 @@ impl Wayland {
             display: display.clone(),
             compositor: CompositorState::new::<Oblio>(display),
             shell: XdgShellState::new::<Oblio>(display),
+            layers: WlrLayerShellState::new::<Oblio>(display),
             shm: ShmState::new::<Oblio>(display, []),
             seats,
             clipboard: DataDeviceState::new::<Oblio>(display),

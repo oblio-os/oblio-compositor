@@ -1,11 +1,12 @@
+use oblio_world::{Place, Shape};
 use smithay::{
     desktop::{PopupKind, find_popup_root_surface, get_popup_toplevel_coords},
     reexports::wayland_server::protocol::wl_surface::WlSurface,
-    utils::Rectangle,
+    utils::{Point, Rectangle},
     wayland::shell::xdg::{PopupSurface, PositionerState},
 };
 
-use crate::app::Oblio;
+use crate::app::{Oblio, Owner};
 
 impl Oblio {
     /// An app wants a popup. Where it goes, the app hears when it asks, like for a window.
@@ -37,12 +38,17 @@ impl Oblio {
     /// or get smaller. This makes it fit on the screen.
     fn place(&self, popup: &PopupSurface) {
         let kind = PopupKind::from(popup.clone());
-        // The window first: it's only found when everything in between is still there.
-        let window = find_popup_root_surface(&kind).ok().and_then(|root| self.window_of(&root));
-        let Some(app) = window.and_then(|window| self.app_corner(window)) else { return };
-        let parent = app + get_popup_toplevel_coords(&kind);
-        // The screen, counted from what the popup belongs to.
-        let screen = Rectangle::new(parent.upscale(-1), self.world.screen.into());
-        popup.with_pending_state(|state| state.geometry = state.positioner.get_unconstrained_geometry(screen));
+        // The owner first: it's only found when everything in between is still there.
+        let Some(owner) = find_popup_root_surface(&kind).ok().and_then(|root| self.owner(&root)) else { return };
+        let Some(corner) = self.corner(&owner) else { return };
+        // A window's menu would be behind a bar, so it stays out of that room.
+        let room = match owner {
+            Owner::Window(id) if self.world.shape(id) != Shape::Fullscreen => self.world.room,
+            _ => Place { x: 0, y: 0, width: self.world.screen.0, height: self.world.screen.1 },
+        };
+        // The positioner counts from what the popup belongs to.
+        let parent = corner + get_popup_toplevel_coords(&kind);
+        let room = Rectangle::new(Point::from((room.x, room.y)) - parent, (room.width, room.height).into());
+        popup.with_pending_state(|state| state.geometry = state.positioner.get_unconstrained_geometry(room));
     }
 }

@@ -6,20 +6,30 @@ use smithay::{
 };
 
 use super::{AppWindow, Oblio};
-use crate::screen::{Border, Picture};
+use crate::{
+    layer::Layer,
+    screen::{Border, Drawing, Picture, Scene},
+};
 
 // What there is to draw.
 impl Oblio {
-    /// The windows, the one in front first.
-    pub fn pictures(&self) -> Vec<Picture> {
-        self.visible().into_iter().filter_map(|window| self.picture(window)).collect()
+    /// Everything, from front to back. A menu of something behind the windows is still in front of them.
+    pub fn scene(&self) -> Scene {
+        let (front, back) = self.visible_layers();
+        let drawing = |layer: &&Layer| Drawing { surface: layer.surface().clone(), fit: layer.fit() };
+        let popups = front.iter().chain(&back).flat_map(|layer| self.layer_popups(layer));
+        Scene {
+            front: popups.chain(front.iter().map(drawing)).collect(),
+            windows: self.visible().into_iter().filter_map(|window| self.picture(window)).collect(),
+            back: back.iter().map(drawing).collect(),
+        }
     }
 
     /// Until the app has drawn something, there's nothing to put a border around.
     fn picture(&self, window: &AppWindow) -> Option<Picture> {
         let place = self.shown(window).filter(|_| window.is_drawn())?;
         let (look, frame) = (&self.window_settings, window.frame());
-        let in_use = self.world.keyboard() == Some(window.id);
+        let in_use = self.in_use() == Some(window.id);
         let border = Border {
             outer: place,
             inner: frame.inside(place),
@@ -33,17 +43,20 @@ impl Oblio {
             fit: self.fit(window)?,
             border,
             bar: self.title_bar(window),
-            popups: self.popups(window),
+            popups: self.window_popups(window),
         })
     }
 
-    /// Everything apps draw that you can see now: their windows and popups.
+    /// Everything that programs draw and you can see now.
     pub fn surfaces(&self) -> Vec<WlSurface> {
-        let of = |window: &AppWindow| {
-            let popups = self.popups(window).into_iter().map(|(popup, _)| popup);
-            popups.chain([window.surface.wl_surface().clone()]).collect::<Vec<_>>()
+        let (front, back) = self.visible_layers();
+        let of_layer = |layer: &Layer| (layer.surface().clone(), self.layer_popups(layer));
+        let of_window = |window: &AppWindow| (window.surface.wl_surface().clone(), self.window_popups(window));
+        let layers = front.into_iter().chain(back).map(of_layer);
+        let with_popups = |(surface, popups): (WlSurface, Vec<Drawing>)| {
+            popups.into_iter().map(|popup| popup.surface).chain([surface])
         };
-        self.visible().into_iter().flat_map(of).collect()
+        layers.chain(self.visible().into_iter().map(of_window)).flat_map(with_popups).collect()
     }
 
     /// The apps you can see may draw their next picture.

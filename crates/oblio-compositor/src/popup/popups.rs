@@ -1,11 +1,16 @@
+use oblio_world::Fit;
 use smithay::{
-    desktop::{PopupKind, PopupManager, WindowSurfaceType, utils::under_from_surface_tree},
+    desktop::{PopupKind, PopupManager},
     reexports::wayland_server::protocol::wl_surface::WlSurface,
     utils::{Logical, Point},
 };
 
 use super::menu::Menu;
-use crate::app::{AppWindow, Oblio};
+use crate::{
+    app::{AppWindow, Oblio, Owner},
+    layer::Layer,
+    screen::Drawing,
+};
 
 /// Which popups there are.
 #[derive(Default)]
@@ -22,40 +27,43 @@ impl Popups {
         self.all.find_popup(surface)
     }
 
-    /// The window whose menu is open.
-    pub fn menu_of(&self) -> Option<u64> {
-        self.menu.as_ref().map(|menu| menu.window)
+    /// What the open menu belongs to.
+    pub fn menu_of(&self) -> Option<&Owner> {
+        self.menu.as_ref().map(|menu| &menu.owner)
+    }
+
+    /// Did another window come in front since the menu opened?
+    pub fn menu_is_old(&self, in_front: Option<u64>) -> bool {
+        self.menu.as_ref().is_some_and(|menu| menu.in_front != in_front)
     }
 }
 
+// The popups of something, the one in front first.
 impl Oblio {
-    /// The popups of a window, the one in front first, and where the picture of each starts on the screen.
-    pub fn popups(&self, window: &AppWindow) -> Vec<(WlSurface, Point<i32, Logical>)> {
-        let Some(app) = self.app_corner(window) else { return Vec::new() };
-        PopupManager::popups_for_surface(window.surface.wl_surface())
-            .map(|(popup, at)| (popup.wl_surface().clone(), app + at - popup.geometry().loc))
+    pub fn window_popups(&self, window: &AppWindow) -> Vec<Drawing> {
+        self.popups_of(&Owner::Window(window.id), window.surface.wl_surface())
+    }
+
+    pub fn layer_popups(&self, layer: &Layer) -> Vec<Drawing> {
+        self.popups_of(&Owner::Layer(layer.surface().clone()), layer.surface())
+    }
+
+    fn popups_of(&self, owner: &Owner, surface: &WlSurface) -> Vec<Drawing> {
+        let Some(corner) = self.corner(owner) else { return Vec::new() };
+        PopupManager::popups_for_surface(surface)
+            .map(|(popup, at)| {
+                let start = corner + at - popup.geometry().loc;
+                Drawing { surface: popup.wl_surface().clone(), fit: Fit::exact(start.into()) }
+            })
             .collect()
     }
 
-    /// Where the app's picture starts on the screen. Apps count from there when they say where a popup goes.
-    pub(super) fn app_corner(&self, window: &AppWindow) -> Option<Point<i32, Logical>> {
-        let fit = self.fit(window)?;
+    /// Where its picture starts on the screen. Programs count from there when they say where a popup goes.
+    pub(super) fn corner(&self, owner: &Owner) -> Option<Point<i32, Logical>> {
+        let fit = match owner {
+            Owner::Window(id) => self.fit(self.window(*id)?)?,
+            Owner::Layer(surface) => self.layers.find(surface)?.fit(),
+        };
         Some(Point::from(fit.corner) + Point::from(fit.start))
-    }
-
-    /// The popup under the mouse: its window, which part of it, and where that part starts.
-    pub fn popup_under_mouse(&self) -> Option<(u64, WlSurface, Point<f64, Logical>)> {
-        let mouse = self.mouse.at.to_i32_floor::<i32>();
-        for window in self.visible() {
-            let on = self.popups(window).into_iter().find_map(|(popup, start)| {
-                let (part, at) = under_from_surface_tree(&popup, self.mouse.at, start, WindowSurfaceType::ALL)?;
-                Some((window.id, part, at.to_f64()))
-            });
-            // A popup of a window further back is behind this window.
-            if on.is_some() || self.shown(window).is_some_and(|place| place.contains(mouse.x, mouse.y)) {
-                return on;
-            }
-        }
-        None
     }
 }

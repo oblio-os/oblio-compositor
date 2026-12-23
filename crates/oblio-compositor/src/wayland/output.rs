@@ -5,7 +5,7 @@ use smithay::{
     output::{Mode, Output, PhysicalProperties, Subpixel},
     reexports::wayland_server::DisplayHandle,
     utils::{Physical, Size},
-    wayland::output::OutputHandler,
+    wayland::output::{OutputHandler, OutputManagerState},
 };
 
 use super::Wayland;
@@ -20,6 +20,8 @@ pub(super) fn new(display: &DisplayHandle) -> Output {
     };
     let output = Output::new("window".into(), about);
     output.create_global::<Oblio>(display);
+    // Bars ask for the screen's name and size in another way.
+    OutputManagerState::new_with_xdg_output::<Oblio>(display);
     output
 }
 

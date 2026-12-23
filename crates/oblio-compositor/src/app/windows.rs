@@ -1,7 +1,4 @@
-use smithay::{
-    desktop::find_popup_root_surface, reexports::wayland_server::protocol::wl_surface::WlSurface,
-    wayland::compositor::get_parent,
-};
+use oblio_world::Shape;
 
 use super::{AppWindow, Oblio};
 
@@ -11,9 +8,17 @@ impl Oblio {
         self.windows.iter().find(|window| window.id == id)
     }
 
-    /// The window in front, if this desktop has one.
+    /// The window in use: the one in front, unless you're typing in something else, like a launcher.
+    pub fn in_use(&self) -> Option<u64> {
+        self.world.keyboard().filter(|_| self.keyboard_layer().is_none())
+    }
+
     pub fn front(&self) -> Option<&AppWindow> {
-        self.window(self.world.keyboard()?)
+        self.window(self.in_use()?)
+    }
+
+    pub fn fullscreen_in_front(&self) -> bool {
+        self.visible().iter().any(|window| window.frame().shape == Shape::Fullscreen && window.is_drawn())
     }
 
     /// The windows you can see, the one in front first. What's behind a window that fills the screen isn't one of them: nobody
@@ -26,22 +31,5 @@ impl Oblio {
             windows.truncate(front + 1);
         }
         windows
-    }
-
-    /// The window this belongs to: it's a part of it, or of one of its popups.
-    pub fn window_of(&self, surface: &WlSurface) -> Option<&AppWindow> {
-        let mut root = surface.clone();
-        while let Some(parent) = get_parent(&root) {
-            root = parent;
-        }
-        if let Some(popup) = self.popups.find(&root) {
-            root = find_popup_root_surface(&popup).ok()?;
-        }
-        self.windows.iter().find(|window| *window.surface.wl_surface() == root)
-    }
-
-    /// Is this a part of a window that you can't see now?
-    pub fn is_hidden(&self, surface: &WlSurface) -> bool {
-        self.window_of(surface).is_some_and(|window| self.visible().iter().all(|visible| visible.id != window.id))
     }
 }

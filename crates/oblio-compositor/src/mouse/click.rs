@@ -5,7 +5,10 @@ use smithay::{
 };
 
 use super::{Held, Over};
-use crate::{app::Oblio, title_bar::Button};
+use crate::{
+    app::{Oblio, Owner},
+    title_bar::Button,
+};
 
 /// The mouse buttons' numbers in Linux.
 const LEFT: u32 = 0x110;
@@ -43,16 +46,21 @@ impl Oblio {
     /// A click uses the window it's on. After that it's ours, or the app's.
     fn pressed(&mut self, button: u32, click: Serial, time: u32) {
         let over = self.mouse.over;
-        let id = match over {
-            Over::Edge(id, _) | Over::Bar(id, _) => Some(id),
-            Over::Else => self.under_mouse().map(|(id, ..)| id),
+        let on = match over {
+            Over::Edge(id, _) | Over::Bar(id, _) => Some(Owner::Window(id)),
+            Over::Else => self.under_mouse().map(|under| under.owner),
         };
         let alt = self.wayland.keyboard.modifier_state().alt;
         // With a menu open, only its own app hears of a click. Any other click closes it first, and then does what it always does.
-        if self.popups.menu_of().is_some() && (alt || over != Over::Else || id != self.popups.menu_of()) {
+        if self.popups.menu_of().is_some() && (alt || over != Over::Else || on.as_ref() != self.popups.menu_of()) {
             self.close_menu();
         }
-        let Some(id) = id else { return };
+        let id = match on {
+            Some(Owner::Window(id)) => id,
+            Some(Owner::Layer(surface)) => return self.use_layer(&surface),
+            None => return,
+        };
+        self.leave_layers();
         self.world.use_window(id);
         self.world_changed();
 

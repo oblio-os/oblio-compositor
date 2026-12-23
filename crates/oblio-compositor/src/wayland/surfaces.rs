@@ -50,6 +50,7 @@ impl CompositorHandler for Oblio {
         }
         self.tell_app_its_first_state(surface);
         self.tell_popup_its_place(surface);
+        self.layer_has_news(surface);
         // What you can't see doesn't cost a new picture.
         self.changed |= !self.is_hidden(surface);
     }

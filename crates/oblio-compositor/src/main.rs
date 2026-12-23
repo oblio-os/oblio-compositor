@@ -4,6 +4,7 @@
 
 mod app;
 mod input;
+mod layer;
 mod mouse;
 mod popup;
 mod screen;

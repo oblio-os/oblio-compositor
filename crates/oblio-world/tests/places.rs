@@ -3,7 +3,7 @@ use oblio_world::{Edges, Frame, Place, World};
 /// The screen is 1000 x 600 in these.
 fn a_window_on_a_screen() -> (World, u64) {
     let mut world = World::new();
-    world.screen = (1000, 600);
+    world.arrange((1000, 600), &[]);
     let id = world.open(String::from("files"));
     (world, id)
 }
@@ -31,9 +31,9 @@ fn a_smaller_screen_doesnt_lose_a_windows_real_place() {
     let (mut world, id) = a_window_on_a_screen();
     world.move_window(id, 800, 500);
     let before = world.place(id);
-    world.screen = (500, 300);
+    world.arrange((500, 300), &[]);
     assert_eq!(world.place(id).map(|place| (place.x, place.y)), Some((400, 260)));
-    world.screen = (1000, 600);
+    world.arrange((1000, 600), &[]);
     assert_eq!(world.place(id), before);
 }
 

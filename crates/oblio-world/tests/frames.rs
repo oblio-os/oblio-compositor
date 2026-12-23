@@ -16,7 +16,7 @@ fn a_window_that_fills_the_screen_does_so_whatever_its_app_drew() {
     let id = world.open("terminal".into());
     for shape in [Shape::Maximised, Shape::Fullscreen] {
         for screen in [(1280, 800), (700, 450), (2560, 1440)] {
-            world.screen = screen;
+            world.arrange(screen, &[]);
             // The app's picture is still from the first screen.
             let place = world.shown(id, Frame { shape, ..FRAME }, (1276, 764));
             assert_eq!(place, Some(Place { x: 0, y: 0, width: screen.0, height: screen.1 }));

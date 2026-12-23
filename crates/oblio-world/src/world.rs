@@ -1,4 +1,4 @@
-use crate::{Edges, Frame, Place, Shape, TitleBars, Window};
+use crate::{Edges, Frame, Panel, Place, Shape, TitleBars, Window, panel};
 
 pub struct World {
     pub windows: Vec<Window>,
@@ -11,6 +11,8 @@ pub struct World {
     pub desktop: u64,
     /// The width and height of the screen.
     pub screen: (i32, i32),
+    /// The part of it that panels leave for windows.
+    pub room: Place,
     pub title_bars: TitleBars,
 }
 
@@ -23,8 +25,17 @@ impl World {
             minimised: Vec::new(),
             desktop: 1,
             screen: (1280, 800),
+            room: Place { x: 0, y: 0, width: 1280, height: 800 },
             title_bars: TitleBars::default(),
         }
+    }
+
+    /// The screen has this size, and these panels are on it. Returns where each of them goes.
+    pub fn arrange(&mut self, screen: (i32, i32), panels: &[Panel]) -> Vec<Place> {
+        self.screen = screen;
+        let (places, room) = panel::arrange(self.whole_screen(), panels);
+        self.room = room;
+        places
     }
 
     /// Open window on the desktop on screen -> return window id
@@ -50,26 +61,28 @@ impl World {
         id
     }
 
-    /// In the middle, 60% x 65% of the screen. Each next one a little lower and to the right, starting over after six.
+    /// In the middle, 60% x 65% of the room. Each next one a little lower and to the right, starting over after six.
     fn new_place(&self) -> Place {
-        let (width, height) = (self.screen.0 * 60 / 100, self.screen.1 * 65 / 100);
+        let room = self.room;
+        let (width, height) = (room.width * 60 / 100, room.height * 65 / 100);
         let step = 30 * (self.on_screen().len() % 6) as i32;
-        Place { x: (self.screen.0 - width) / 2 + step, y: (self.screen.1 - height) / 2 + step, width, height }
+        let (x, y) = (room.x + (room.width - width) / 2 + step, room.y + (room.height - height) / 2 + step);
+        Place { x, y, width, height }
     }
 
     /// Put a window's top left corner here. A number that isn't open does nothing.
     pub fn move_window(&mut self, id: u64, x: i32, y: i32) {
-        let screen = self.screen;
+        let room = self.room;
         if let Some(window) = self.window_mut(id) {
-            window.place = Place { x, y, ..window.place }.reachable(screen);
+            window.place = Place { x, y, ..window.place }.reachable(room);
         }
     }
 
     /// Pull a window's edges by this much, counted from where it was when you started.
     pub fn resize_window(&mut self, id: u64, from: Place, edges: Edges, by: (i32, i32), smallest: (i32, i32)) {
-        let screen = self.screen;
+        let room = self.room;
         if let Some(window) = self.window_mut(id) {
-            window.place = from.pulled(edges, by, smallest, screen);
+            window.place = from.pulled(edges, by, smallest, room);
             window.pulled = edges;
         }
     }
@@ -77,18 +90,24 @@ impl World {
     /// Where a window should be. On a smaller screen that can differ from its real place, which is kept.
     pub fn place(&self, id: u64) -> Option<Place> {
         let window = self.window(id)?;
-        Some(if self.shape(id).fills_the_screen() { self.whole_screen() } else { window.place.reachable(self.screen) })
+        Some(self.filled(self.shape(id)).unwrap_or_else(|| window.place.reachable(self.room)))
     }
 
     /// Where a window is, now that its app drew it in this size, for this frame. A window that fills the screen always does,
     /// whatever its app drew. Any other window follows its app: apps are late, or round their size.
     pub fn shown(&self, id: u64, frame: Frame, app: (i32, i32)) -> Option<Place> {
         let window = self.window(id)?;
-        Some(if frame.shape.fills_the_screen() {
-            self.whole_screen()
-        } else {
-            window.place.reachable(self.screen).with_size(frame.around(app), window.pulled)
-        })
+        let own = || window.place.reachable(self.room).with_size(frame.around(app), window.pulled);
+        Some(self.filled(frame.shape).unwrap_or_else(own))
+    }
+
+    /// Where a window with this shape is, if that doesn't depend on the window.
+    fn filled(&self, shape: Shape) -> Option<Place> {
+        match shape {
+            Shape::Normal => None,
+            Shape::Maximised => Some(self.room),
+            Shape::Fullscreen => Some(self.whole_screen()),
+        }
     }
 
     fn whole_screen(&self) -> Place {
@@ -115,9 +134,12 @@ impl World {
         if self.shape(id) != Shape::Maximised {
             return None;
         }
-        let (screen, window) = (self.screen, self.window_mut(id)?);
-        let spot = |mouse: f64, size: i32, screen: i32| mouse * f64::from(size) / f64::from(screen.max(1));
-        let (x, y) = (spot(mouse.0, window.place.width, screen.0), spot(mouse.1, window.place.height, screen.1));
+        let (room, window) = (self.room, self.window_mut(id)?);
+        let spot = |mouse: f64, start: i32, length: i32, size: i32| {
+            (mouse - f64::from(start)) * f64::from(size) / f64::from(length.max(1))
+        };
+        let x = spot(mouse.0, room.x, room.width, window.place.width);
+        let y = spot(mouse.1, room.y, room.height, window.place.height);
         window.maximised = false;
         self.move_window(id, (mouse.0 - x).round() as i32, (mouse.1 - y).round() as i32);
         Some((x, y))

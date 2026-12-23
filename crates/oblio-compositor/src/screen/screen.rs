@@ -33,7 +33,22 @@ use crate::{
     title_bar::{Painter, TitleBar},
 };
 
-/// What an app drew, where it goes, and what we draw around it.
+/// All there is to draw, everywhere the one in front first.
+pub struct Scene {
+    /// In front of the windows, like bars and their menus.
+    pub front: Vec<Drawing>,
+    pub windows: Vec<Picture>,
+    /// Behind them, like the wallpaper.
+    pub back: Vec<Drawing>,
+}
+
+/// What a program drew, and where it goes. We put nothing around it.
+pub struct Drawing {
+    pub surface: WlSurface,
+    pub fit: Fit,
+}
+
+/// An app's window: what it drew, where that goes, and what we draw around it.
 pub struct Picture {
     pub surface: WlSurface,
     /// Where the part that counts starts in it. Before that is only a shadow, for example.
@@ -41,16 +56,19 @@ pub struct Picture {
     pub fit: Fit,
     pub border: Border,
     pub bar: Option<TitleBar>,
-    /// Its menus and tooltips, the one in front first, and where the picture of each starts on the screen.
-    pub popups: Vec<(WlSurface, Point<i32, Logical>)>,
+    /// Its menus and tooltips.
+    pub popups: Vec<Drawing>,
 }
 
-/// A picture in its place, ready to be drawn.
+/// What a program drew, in its place.
+type Part = RescaleRenderElement<WaylandSurfaceRenderElement<GlesRenderer>>;
+
+/// A window in its place, ready to be drawn.
 struct Ready<'a> {
-    parts: Vec<RescaleRenderElement<WaylandSurfaceRenderElement<GlesRenderer>>>,
+    parts: Vec<Part>,
     border: &'a Border,
     bar: Option<MemoryRenderBufferRenderElement<GlesRenderer>>,
-    popups: Vec<WaylandSurfaceRenderElement<GlesRenderer>>,
+    popups: Vec<Part>,
 }
 
 /// What we draw on. For now that's a window on the desktop we run in.
@@ -100,20 +118,24 @@ impl Screen {
         import_surface_tree(self.window.renderer(), surface)
     }
 
-    /// Draw the background, then the windows, and the cursor on top. The window in front goes first in the list.
+    /// Draw everything, from back to front, with the cursor on top.
     pub fn draw(
         &mut self,
         size: Size<i32, Physical>,
         theme: &Theme,
-        pictures: &[Picture],
+        scene: &Scene,
         cursor: &Cursor,
     ) -> Result<(), Box<dyn Error>> {
-        let ready = self.prepare(theme, pictures)?;
+        let ready = self.prepare(theme, &scene.windows)?;
+        let (front, back) = (self.parts(&scene.front), self.parts(&scene.back));
         let cursor = cursor.prepare(self.window.renderer())?;
         {
             let (renderer, mut canvas) = self.window.bind()?;
             let mut frame = renderer.render(&mut canvas, size, Transform::Flipped180)?;
             frame.clear(theme.background, &[Rectangle::from_size(size)])?;
+            for part in back.iter().rev() {
+                draw_part(&mut frame, part)?;
+            }
             for Ready { parts, border, bar, popups } in ready.iter().rev() {
                 self.borders.draw(&mut frame, border, size)?;
                 self.borders.cut(&mut frame, border, size);
@@ -129,6 +151,9 @@ impl Screen {
                     draw_part(&mut frame, part)?;
                 }
             }
+            for part in front.iter().rev() {
+                draw_part(&mut frame, part)?;
+            }
             cursor.draw(&mut frame)?;
             let _ = frame.finish()?;
         }
@@ -138,31 +163,30 @@ impl Screen {
 
     /// Put everything in its place, and paint the title bars that changed.
     fn prepare<'a>(&mut self, theme: &Theme, pictures: &'a [Picture]) -> Result<Vec<Ready<'a>>, GlesError> {
-        let renderer = self.window.renderer();
         let mut ready = Vec::new();
         for Picture { surface, skip, fit, border, bar, popups } in pictures {
-            let corner = Point::from(fit.corner);
-            let start = corner + Point::from(fit.start) - skip.to_physical(1);
-            let parts: Vec<WaylandSurfaceRenderElement<GlesRenderer>> =
-                render_elements_from_surface_tree(renderer, surface, start, 1.0, 1.0, Kind::Unspecified);
-            let stretched = |part| RescaleRenderElement::from_element(part, corner, fit.stretch);
+            let popups = self.parts(popups);
+            let renderer = self.window.renderer();
+            let parts = parts_of(renderer, surface, fit, *skip);
             let bar = bar.as_ref().map(|bar| {
                 let picture = self.painter.picture(bar, theme);
                 let corner = (f64::from(bar.place.x), f64::from(bar.place.y));
                 let kind = Kind::Unspecified;
                 MemoryRenderBufferRenderElement::from_buffer(renderer, corner, &picture, None, None, None, kind)
             });
-            let parts = parts.into_iter().map(stretched).collect();
-            let popup = |(popup, start): &(WlSurface, Point<i32, Logical>)| {
-                let start = start.to_physical(1);
-                render_elements_from_surface_tree(renderer, popup, start, 1.0, 1.0, Kind::Unspecified)
-            };
-            let popups = popups.iter().flat_map(popup).collect();
             ready.push(Ready { parts, border, bar: bar.transpose()?, popups });
         }
         let windows: Vec<u64> = pictures.iter().filter_map(|picture| Some(picture.bar.as_ref()?.window)).collect();
         self.painter.keep_only(&windows);
         Ok(ready)
+    }
+
+    fn parts(&mut self, drawings: &[Drawing]) -> Vec<Part> {
+        let renderer = self.window.renderer();
+        drawings
+            .iter()
+            .flat_map(|Drawing { surface, fit }| parts_of(renderer, surface, fit, Point::default()))
+            .collect()
     }
 
     /// Hand over a picture and carry on. Otherwise the graphics driver makes us stand still until the screen is ready, up to
@@ -173,6 +197,15 @@ impl Screen {
         let done = unsafe { egl::SwapInterval(**display, 0) };
         if done == egl::FALSE { Err("the graphics driver won't stop waiting for the screen".into()) } else { Ok(()) }
     }
+}
+
+/// What a program drew, put in its place. Skip is where the part that counts starts in it.
+fn parts_of(renderer: &mut GlesRenderer, surface: &WlSurface, fit: &Fit, skip: Point<i32, Logical>) -> Vec<Part> {
+    let corner = Point::from(fit.corner);
+    let start = corner + Point::from(fit.start) - skip.to_physical(1);
+    let parts: Vec<WaylandSurfaceRenderElement<GlesRenderer>> =
+        render_elements_from_surface_tree(renderer, surface, start, 1.0, 1.0, Kind::Unspecified);
+    parts.into_iter().map(|part| RescaleRenderElement::from_element(part, corner, fit.stretch)).collect()
 }
 
 /// Draw one picture as if every pixel may be see-through. Where the app says it isn't, the graphics card would take a shortcut,

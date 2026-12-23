@@ -26,7 +26,7 @@ impl Oblio {
             window: id,
             place: self.bar_place(window)?,
             title: about(&window.surface).0,
-            in_use: self.world.keyboard() == Some(id),
+            in_use: self.in_use() == Some(id),
             maximised: window.frame().shape == Shape::Maximised,
             look: self.title_bar_settings,
             lit,

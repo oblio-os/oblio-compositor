@@ -4,6 +4,7 @@
 mod edges;
 mod fit;
 mod frame;
+mod panel;
 mod place;
 mod shape;
 mod title_bars;
@@ -13,6 +14,7 @@ mod world;
 pub use edges::Edges;
 pub use fit::Fit;
 pub use frame::Frame;
+pub use panel::{Keeps, Margin, Panel};
 pub use place::Place;
 pub use shape::Shape;
 pub use title_bars::TitleBars;
