@@ -44,7 +44,7 @@ fn tiles_seen(world: &World) -> Vec<Place> {
 fn everything_changes_in_one_step_when_the_last_app_is_ready() {
     let mut world = tiled(2);
     let before = [1, 2].map(|id| world.shown(id));
-    let new = world.open(MIDDLE);
+    let new = open_undrawn(&mut world, MIDDLE);
     // Its app hasn't drawn anything, so nobody has to make room.
     assert!(!world.start_change());
     let deal = world.deal(new).unwrap();
@@ -85,7 +85,7 @@ fn a_tile_behind_a_window_that_goes_back_is_waited_for_too() {
     world.maximise(2, true);
     draw(&mut world);
     assert_eq!(world.visible(), [2]);
-    let new = world.open(MIDDLE);
+    let new = open_undrawn(&mut world, MIDDLE);
     assert_eq!(world.shape(2), Shape::Normal);
     app_draws(&mut world, new);
     app_draws(&mut world, 2);
@@ -167,7 +167,7 @@ fn whatever_happens_you_never_see_a_hole_or_an_overlap() {
             (8, Some(id)) if held.is_none() => held = world.grab(id, mouse),
             (9, _) => held.take().into_iter().for_each(|grip| world.let_go(grip, mouse)),
             (10, _) => held = held.and_then(|grip| world.drag(grip, mouse)),
-            (5, _) if world.on_screen().len() < 7 => open_windows = 1..=world.open(mouse),
+            (5, _) if world.on_screen().len() < 7 => open_windows = 1..=open_undrawn(&mut world, mouse),
             // Mostly the apps, in any order.
             _ => app_draws(&mut world, 1 + next(*open_windows.end())),
         }

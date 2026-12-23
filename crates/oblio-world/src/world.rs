@@ -16,7 +16,7 @@ pub struct World {
     next_id: u64,
     /// Window numbers in the order they were used, the last one at the end.
     pub(crate) recent: Vec<u64>,
-    /// The minimised windows, the last one at the end.
+    /// The minimised windows, the last one at the end. Their dialogs are away too, but only the window they belong to is in here.
     minimised: Vec<u64>,
     /// The desktop on screen now.
     pub(crate) desktop: u64,
@@ -52,15 +52,14 @@ impl World {
         }
     }
 
-    /// Open a window on this desktop, where the mouse is, and get its number. It's tiled or it floats, whichever this desktop does
-    /// with new windows.
-    pub fn open(&mut self, mouse: (f64, f64)) -> u64 {
-        let mouse = (mouse.0.round() as i32, mouse.1.round() as i32);
+    /// An app is making a window. You get its number, but it isn't anywhere yet: first the app says what kind of window it is.
+    pub fn create(&mut self) -> u64 {
         let id = self.next_id;
         self.next_id += 1;
         self.windows.push(Window {
             id,
             app: String::new(),
+            owner: None,
             // Until the app lets us draw the bar, we take it that it draws its own.
             draws_its_own_bar: true,
             needs: (0, 0),
@@ -68,22 +67,43 @@ impl World {
             ready: None,
             late: false,
             desktop: self.desktop,
-            floats_at: self.new_place(mouse),
+            floats_at: Place::default(),
             pulled: Edges::default(),
             tiled: false,
             maximised: false,
             fullscreen: false,
         });
-        if self.desktops.get(&self.desktop).is_some_and(|desktop| desktop.tiles_new_windows) {
+        id
+    }
+
+    /// Now the window opens. A normal one comes on this desktop, where the mouse is, tiled or floating: whichever this desktop does
+    /// with new windows. A dialog always floats, over the window it belongs to. One that can't change its size floats too.
+    pub fn open(&mut self, id: u64, mouse: (f64, f64), fixed_size: bool) {
+        let mouse = (mouse.0.round() as i32, mouse.1.round() as i32);
+        let Some(owner) = self.window(id).filter(|_| !self.recent.contains(&id)).map(|window| window.owner) else {
+            return;
+        };
+        let desktop = owner.and_then(|owner| self.desktop_of(owner)).unwrap_or(self.desktop);
+        let place = self.new_place(mouse);
+        let place = self.place_over_owner(id, place).unwrap_or(place);
+        if let Some(window) = self.window_mut(id) {
+            (window.desktop, window.floats_at) = (desktop, place);
+        }
+        let floats = owner.is_some() || fixed_size;
+        if !floats && self.desktops.get(&desktop).is_some_and(|desktop| desktop.tiles_new_windows) {
             self.tile_new_window(id, mouse);
         }
-        self.use_window(id);
-        id
+        // When its owner is minimised or on another desktop, a dialog waits there with it.
+        self.recent.push(id);
+        self.make_way(desktop);
     }
 
     /// A window is gone.
     pub fn close(&mut self, id: u64) {
         self.desktops.values_mut().for_each(|desktop| desktop.tiles.remove(id));
+        // Its dialogs belong to the next one up.
+        let owner = self.window(id).and_then(|window| window.owner);
+        self.windows.iter_mut().filter(|window| window.owner == Some(id)).for_each(|dialog| dialog.owner = owner);
         self.windows.retain(|window| window.id != id);
         self.recent.retain(|used| *used != id);
         self.minimised.retain(|away| *away != id);
@@ -96,7 +116,8 @@ impl World {
             self.desktop = desktop;
             self.recent.retain(|used| *used != id);
             self.recent.push(id);
-            self.minimised.retain(|away| *away != id);
+            let main = self.main_window(id);
+            self.minimised.retain(|away| *away != main);
             self.make_way(desktop);
         }
     }
@@ -108,22 +129,24 @@ impl World {
         }
     }
 
-    /// Put a window away. It keeps everything: its desktop, place and shape.
+    /// Put a window away, and everything that belongs with it. It keeps everything: its desktop, place and shape.
     pub fn minimise(&mut self, id: u64) {
         if self.window(id).is_some() && !self.is_minimised(id) {
-            self.minimised.push(id);
+            self.minimised.push(self.main_window(id));
         }
     }
 
     /// Bring back the window that was minimised last. If it's on another desktop, we go there.
     pub fn bring_back_last(&mut self) {
-        if let Some(id) = self.minimised.last() {
+        let Some(main) = self.minimised.last() else { return };
+        // Its dialog, if you used that last.
+        if let Some(id) = self.recent.iter().rev().find(|id| self.main_window(**id) == *main) {
             self.use_window(*id);
         }
     }
 
     pub(crate) fn is_minimised(&self, id: u64) -> bool {
-        self.minimised.contains(&id)
+        self.minimised.contains(&self.main_window(id))
     }
 
     /// The desktop on screen now.
@@ -163,6 +186,7 @@ impl World {
         };
         let mut windows = self.on_screen();
         windows.sort_by_key(depth);
+        windows = self.dialogs_first(&windows);
         if let Some(front) = windows.iter().position(|id| seen(id).covers() && self.shape(*id).covers()) {
             windows.truncate(front + 1);
         }
@@ -203,11 +227,13 @@ impl World {
     pub fn learn(&mut self, id: u64, needs: (i32, i32), drawn: Option<Drawn>) -> bool {
         let space = self.window_space;
         let Some(window) = self.window_mut(id) else { return false };
-        // Its first picture can have another size than we thought. Then it's still around the same middle.
+        // Its first picture can have another size than we thought. Then it's still around the same middle, and never bigger than
+        // the space for windows, or you couldn't reach its buttons.
         if let (None, Some(Drawn { deal, size })) = (window.drawn, drawn)
             && deal.frame.shape == Shape::Normal
         {
             let (width, height) = deal.frame.around(size);
+            let (width, height) = (width.min(space.width), height.min(space.height));
             let middle = window.floats_at.middle();
             window.floats_at = Place { width, height, ..window.floats_at }.around(middle).within(space);
         }

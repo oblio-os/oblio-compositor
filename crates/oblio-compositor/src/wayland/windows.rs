@@ -64,6 +64,9 @@ impl XdgShellHandler for Oblio {
         self.app_wants(&window, |world, id| world.fullscreen(id, false));
     }
 
+    fn parent_changed(&mut self, window: ToplevelSurface) {
+        self.learn_owner(&window);
+    }
     fn app_id_changed(&mut self, window: ToplevelSurface) {
         self.learn_about(window.wl_surface());
     }

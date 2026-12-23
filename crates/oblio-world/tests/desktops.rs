@@ -1,12 +1,14 @@
+mod common;
+use common::open_undrawn;
 use oblio_world::World;
 
 /// Desktop 1 has windows 1 and 2, desktop 2 has window 3. Desktop 2 is on screen.
 fn two_desktops() -> World {
     let mut world = World::new();
-    world.open((0.0, 0.0));
-    world.open((0.0, 0.0));
+    open_undrawn(&mut world, (0.0, 0.0));
+    open_undrawn(&mut world, (0.0, 0.0));
     world.go_to(2);
-    world.open((0.0, 0.0));
+    open_undrawn(&mut world, (0.0, 0.0));
     world
 }
 

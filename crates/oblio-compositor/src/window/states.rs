@@ -1,6 +1,6 @@
 use std::mem;
 
-use oblio_world::{Deal, Shape};
+use oblio_world::{Deal, Frame, Shape};
 use smithay::reexports::{
     wayland_protocols::xdg::shell::server::xdg_toplevel::State, wayland_server::protocol::wl_surface::WlSurface,
 };
@@ -60,9 +60,14 @@ impl Oblio {
 impl AppWindow {
     /// Returns whether the app has nothing to draw for it.
     fn tell(&mut self, now: Now) -> bool {
+        let Deal { frame: Frame { shape, .. }, room } = now.deal;
+        // A dialog chooses its own size. We only say one when it should be something else than what the app drew, and then that stays.
+        let fits = self.drawn().is_none_or(|drawn| [drawn.deal.room, drawn.size].contains(&room));
+        let chooses = shape == Shape::Normal && self.knows_its_size() && fits;
         self.toplevel.with_pending_state(|state| {
-            state.size = Some(now.deal.room.into());
-            let shape = now.deal.frame.shape;
+            if !chooses {
+                state.size = Some(room.into());
+            }
             let about = [
                 (State::Activated, now.in_use),
                 (State::Resizing, now.resizing),

@@ -64,7 +64,7 @@ fn a_line_between_tiles_is_out_of_your_hand_when_the_tiles_change() {
     let grip = world.grab_edges(2, LEFT, HERE).unwrap();
     let grip = world.drag(grip, (600.0, 300.0)).unwrap();
     // It only counts once the others make room.
-    world.open(MIDDLE);
+    open_undrawn(&mut world, MIDDLE);
     assert!(world.is_held(&grip));
     draw(&mut world);
     let before = [1, 2, 3].map(|id| world.place(id));

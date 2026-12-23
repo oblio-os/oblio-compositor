@@ -30,8 +30,15 @@ pub fn open(world: &mut World) -> u64 {
 
 /// The same with the mouse somewhere else.
 pub fn open_at(world: &mut World, mouse: (f64, f64)) -> u64 {
-    let id = world.open(mouse);
+    let id = open_undrawn(world, mouse);
     draw(world);
+    id
+}
+
+/// A window that opens, but its app hasn't drawn anything yet.
+pub fn open_undrawn(world: &mut World, mouse: (f64, f64)) -> u64 {
+    let id = world.create();
+    world.open(id, mouse, false);
     id
 }
 

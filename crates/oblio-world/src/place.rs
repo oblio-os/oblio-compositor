@@ -8,7 +8,7 @@ const REACH_HEIGHT: i32 = 40;
 const CORNER: i32 = 30;
 
 /// Where a window is and how big, in pixels, with its border and title bar. x and y are its top left corner.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Place {
     pub x: i32,
     pub y: i32,

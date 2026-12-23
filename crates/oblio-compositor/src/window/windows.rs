@@ -26,12 +26,25 @@ impl Oblio {
         self.world.last_used().filter(|_| self.keyboard_layer().is_none())
     }
 
-    /// An app opened a window. What it should look like, the app hears when it asks.
+    /// An app is making a window. It opens when the app has said what kind of window it is, and asks what it should look like.
     pub fn new_window(&mut self, toplevel: ToplevelSurface) {
         add_pre_commit_hook::<Self, _>(toplevel.wl_surface(), |oblio, _, surface| oblio.window_draws(surface));
-        self.windows.push(AppWindow::new(self.world.open(self.mouse.at.into()), toplevel));
+        self.windows.push(AppWindow::new(self.world.create(), toplevel));
+    }
+
+    fn open_window(&mut self, id: u64, fixed_size: bool) {
+        self.world.open(id, self.mouse.at.into(), fixed_size);
         self.leave_layers();
         self.world_changed();
+    }
+
+    /// The app says that a window belongs to another one, like a dialog.
+    pub fn learn_owner(&mut self, toplevel: &ToplevelSurface) {
+        let owner = toplevel.parent().and_then(|owner| self.window_of(&owner)).map(|owner| owner.id);
+        if let Some(id) = self.window_of(toplevel.wl_surface()).map(|window| window.id) {
+            self.world.set_owner(id, owner);
+            self.world_changed();
+        }
     }
 
     pub fn window_closed(&mut self, surface: &WlSurface) {
@@ -57,9 +70,13 @@ impl Oblio {
         if window.surface() == surface {
             window.agreement.picture_shows();
         }
+        let (asks, fixed_size) = (!window.toplevel.is_initial_configure_sent(), window.has_fixed_size());
         // Where a window is follows what its app has really drawn, and not what we asked it. So the world has to know.
         if self.world.learn(id, window.needs(), window.drawn()) {
             self.look_again();
+        }
+        if asks {
+            self.open_window(id, fixed_size);
         }
         self.tell_app_its_first_state(surface);
     }

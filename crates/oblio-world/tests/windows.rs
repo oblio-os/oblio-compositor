@@ -6,7 +6,7 @@ use oblio_world::World;
 fn three_windows() -> World {
     let mut world = World::new();
     for _ in 0..3 {
-        world.open(MIDDLE);
+        open_undrawn(&mut world, MIDDLE);
     }
     world
 }
@@ -17,7 +17,7 @@ fn closing_a_window_removes_only_that_one_and_its_number_is_never_used_again() {
     world.close(3);
     world.close(99);
     assert_eq!([1, 2, 3].map(|id| world.desktop_of(id)), [Some(1), Some(1), None]);
-    assert_eq!(world.open(MIDDLE), 4);
+    assert_eq!(open_undrawn(&mut world, MIDDLE), 4);
 }
 
 #[test]
@@ -62,7 +62,7 @@ fn previous_needs_another_window() {
     let mut world = World::new();
     world.use_previous();
     assert_eq!(world.last_used(), None);
-    world.open(MIDDLE);
+    open_undrawn(&mut world, MIDDLE);
     world.use_previous();
     assert_eq!(world.last_used(), Some(1));
 }
@@ -71,7 +71,7 @@ fn previous_needs_another_window() {
 fn a_window_that_isnt_drawn_yet_is_nowhere_on_the_screen() {
     let mut world = world();
     let behind = open(&mut world);
-    let new = world.open(MIDDLE);
+    let new = open_undrawn(&mut world, MIDDLE);
     assert_eq!((world.shown(new), world.fit(new), world.window_at(500, 300)), (None, None, Some(behind)));
     draw(&mut world);
     assert_eq!(world.window_at(500, 300), Some(new));

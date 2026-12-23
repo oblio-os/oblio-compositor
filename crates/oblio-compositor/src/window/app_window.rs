@@ -50,6 +50,17 @@ impl AppWindow {
         (width.max(0), height.max(0))
     }
 
+    /// You can't resize it. Then the smallest size the app can use is also the biggest.
+    pub fn has_fixed_size(&self) -> bool {
+        let said = self.said();
+        said.min_size.w > 0 && said.min_size.h > 0 && said.min_size == said.max_size
+    }
+
+    /// A dialog, or something small like it. How big those are, their app knows best.
+    pub fn knows_its_size(&self) -> bool {
+        self.toplevel.parent().is_some() || self.has_fixed_size()
+    }
+
     /// What the app said about its window with its last picture.
     fn said(&self) -> SurfaceCachedState {
         with_states(self.surface(), |states| *states.cached_state.get::<SurfaceCachedState>().current())

@@ -5,6 +5,8 @@ pub(crate) struct Window {
     pub id: u64,
     /// The name of its app. Empty until the app has said it.
     pub app: String,
+    /// The window it belongs to, if it's a dialog.
+    pub owner: Option<u64>,
     /// Some apps draw a title bar themselves.
     pub draws_its_own_bar: bool,
     /// The smallest size its app can still use.

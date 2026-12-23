@@ -30,7 +30,7 @@ fn a_new_window_comes_where_the_mouse_is_but_stays_inside() {
 #[test]
 fn a_small_app_is_around_the_mouse_too() {
     let mut world = world();
-    let id = world.open((400.0, 300.0));
+    let id = open_undrawn(&mut world, (400.0, 300.0));
     draw_in(&mut world, id, (200, 100));
     assert_eq!(world.shown(id), place(300, 250, 200, 100));
 }

@@ -1,7 +1,9 @@
+mod common;
+use common::open_undrawn;
 use oblio_world::World;
 
 fn open(world: &mut World, app: &str, draws_its_own_bar: bool) -> u64 {
-    let id = world.open((0.0, 0.0));
+    let id = open_undrawn(world, (0.0, 0.0));
     world.set_app(id, app.into());
     world.draws_its_own_bar(id, draws_its_own_bar);
     id
