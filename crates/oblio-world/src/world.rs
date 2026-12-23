@@ -1,10 +1,12 @@
-use crate::{Edges, Place, TitleBars, Window};
+use crate::{Edges, Frame, Place, Shape, TitleBars, Window};
 
 pub struct World {
     pub windows: Vec<Window>,
     pub next_id: u64,
     /// Window numbers in the order they were used. The last one is in use now.
     pub recent: Vec<u64>,
+    /// The minimised windows, the last one at the end.
+    pub minimised: Vec<u64>,
     /// The desktop on screen now.
     pub desktop: u64,
     /// The width and height of the screen.
@@ -18,6 +20,7 @@ impl World {
             windows: Vec::new(),
             next_id: 1,
             recent: Vec::new(),
+            minimised: Vec::new(),
             desktop: 1,
             screen: (1280, 800),
             title_bars: TitleBars::default(),
@@ -39,6 +42,8 @@ impl World {
             desktop: self.desktop,
             place,
             pulled: Edges::default(),
+            maximised: false,
+            fullscreen: false,
         });
         self.recent.push(id);
 
@@ -54,77 +59,124 @@ impl World {
 
     /// Put a window's top left corner here. A number that isn't open does nothing.
     pub fn move_window(&mut self, id: u64, x: i32, y: i32) {
-        if let Some(window) = self.windows.iter_mut().find(|window| window.id == id) {
-            window.place.x = x;
-            window.place.y = y;
-            window.place = window.place.reachable(self.screen);
+        let screen = self.screen;
+        if let Some(window) = self.window_mut(id) {
+            window.place = Place { x, y, ..window.place }.reachable(screen);
         }
     }
 
     /// Pull a window's edges by this much, counted from where it was when you started.
     pub fn resize_window(&mut self, id: u64, from: Place, edges: Edges, by: (i32, i32), smallest: (i32, i32)) {
-        if let Some(window) = self.windows.iter_mut().find(|window| window.id == id) {
-            window.place = from.pulled(edges, by, smallest, self.screen);
+        let screen = self.screen;
+        if let Some(window) = self.window_mut(id) {
+            window.place = from.pulled(edges, by, smallest, screen);
             window.pulled = edges;
         }
     }
 
-    /// Where a window really is on the screen, now that its app drew it in this size. Apps are late, or round it.
-    pub fn shown(&self, id: u64, width: i32, height: i32) -> Option<Place> {
-        let window = self.windows.iter().find(|window| window.id == id)?;
-        Some(window.place.reachable(self.screen).with_size(width, height, window.pulled))
+    /// Where a window should be. On a smaller screen that can differ from its real place, which is kept.
+    pub fn place(&self, id: u64) -> Option<Place> {
+        let window = self.window(id)?;
+        Some(if self.shape(id).fills_the_screen() { self.whole_screen() } else { window.place.reachable(self.screen) })
     }
 
-    /// Where to show a window. On a smaller screen that can differ from its real place, which is kept.
-    pub fn place(&self, id: u64) -> Option<Place> {
-        self.windows.iter().find(|window| window.id == id).map(|window| window.place.reachable(self.screen))
+    /// Where a window is, now that its app drew it in this size, for this frame. A window that fills the screen always does,
+    /// whatever its app drew. Any other window follows its app: apps are late, or round their size.
+    pub fn shown(&self, id: u64, frame: Frame, app: (i32, i32)) -> Option<Place> {
+        let window = self.window(id)?;
+        Some(if frame.shape.fills_the_screen() {
+            self.whole_screen()
+        } else {
+            window.place.reachable(self.screen).with_size(frame.around(app), window.pulled)
+        })
+    }
+
+    fn whole_screen(&self) -> Place {
+        Place { x: 0, y: 0, width: self.screen.0, height: self.screen.1 }
+    }
+
+    pub fn shape(&self, id: u64) -> Shape {
+        match self.window(id) {
+            Some(window) if window.fullscreen => Shape::Fullscreen,
+            Some(window) if window.maximised => Shape::Maximised,
+            _ => Shape::Normal,
+        }
+    }
+
+    pub fn maximise(&mut self, id: u64, on: bool) {
+        if let Some(window) = self.window_mut(id) {
+            window.maximised = on;
+        }
+    }
+
+    pub fn fullscreen(&mut self, id: u64, on: bool) {
+        if let Some(window) = self.window_mut(id) {
+            window.fullscreen = on;
+        }
+    }
+
+    /// Put a window away. It keeps everything: its desktop, place and shape.
+    pub fn minimise(&mut self, id: u64) {
+        if self.desktop_of(id).is_some() && !self.minimised.contains(&id) {
+            self.minimised.push(id);
+        }
+    }
+
+    /// Bring back the window that was minimised last. If it's on another desktop, we go there.
+    pub fn bring_back_last(&mut self) {
+        if let Some(id) = self.minimised.last() {
+            self.use_window(*id);
+        }
     }
 
     /// An app told us its name. That can be after its window opened.
     pub fn set_app(&mut self, id: u64, app: String) {
-        if let Some(window) = self.windows.iter_mut().find(|window| window.id == id) {
+        if let Some(window) = self.window_mut(id) {
             window.app = app;
         }
     }
 
     pub fn draws_its_own_bar(&mut self, id: u64, its_own: bool) {
-        if let Some(window) = self.windows.iter_mut().find(|window| window.id == id) {
+        if let Some(window) = self.window_mut(id) {
             window.draws_its_own_bar = its_own;
         }
     }
 
     pub fn has_title_bar(&self, id: u64) -> bool {
-        let window = self.windows.iter().find(|window| window.id == id);
-        window.is_some_and(|window| self.title_bars.shown(&window.app, window.draws_its_own_bar))
+        self.window(id).is_some_and(|window| self.title_bars.shown(&window.app, window.draws_its_own_bar))
     }
 
     /// Title bar on or off for all windows of this one's app, now and later. An app without a name can't be remembered.
     pub fn switch_title_bar(&mut self, id: u64) {
         let shown = !self.has_title_bar(id);
-        let window = self.windows.iter().find(|window| window.id == id);
-        if let Some(window) = window.filter(|window| !window.app.is_empty()) {
-            self.title_bars.apps.insert(window.app.clone(), shown);
+        let app = self.window(id).map(|window| window.app.clone());
+        if let Some(app) = app.filter(|app| !app.is_empty()) {
+            self.title_bars.apps.insert(app, shown);
         }
     }
 
-    /// The windows on this desktop, the one in front first.
+    /// The windows on this desktop that aren't minimised, the one in front first.
     pub fn on_screen(&self) -> Vec<u64> {
-        self.recent.iter().rev().copied().filter(|id| self.desktop_of(*id) == Some(self.desktop)).collect()
+        let here = |id: &u64| self.desktop_of(*id) == Some(self.desktop) && !self.minimised.contains(id);
+        self.recent.iter().rev().copied().filter(here).collect()
     }
 
     /// A window is gone. A number that isn't open does nothing.
     pub fn close(&mut self, id: u64) {
         self.windows.retain(|window| window.id != id);
         self.recent.retain(|used| *used != id);
+        self.minimised.retain(|away| *away != id);
     }
 
-    /// Use this window: it gets the keyboard and comes to the front. If it's on another desktop, we go there.
+    /// Use this window: it gets the keyboard and comes to the front. If it's minimised it comes back, and if it's on another
+    /// desktop, we go there.
     /// A number that isn't open does nothing.
     pub fn use_window(&mut self, id: u64) {
         if let Some(desktop) = self.desktop_of(id) {
             self.desktop = desktop;
             self.recent.retain(|used| *used != id);
             self.recent.push(id);
+            self.minimised.retain(|away| *away != id);
         }
     }
 
@@ -142,11 +194,19 @@ impl World {
 
     /// The desktop a window is on, if it's open.
     pub fn desktop_of(&self, id: u64) -> Option<u64> {
-        self.windows.iter().find(|window| window.id == id).map(|window| window.desktop)
+        self.window(id).map(|window| window.desktop)
     }
 
-    /// The window that has the keyboard: the last used one on this desktop, if there is any.
+    /// The window that has the keyboard: the last used one you can see on this desktop, if there is any.
     pub fn keyboard(&self) -> Option<u64> {
         self.on_screen().first().copied()
+    }
+
+    fn window(&self, id: u64) -> Option<&Window> {
+        self.windows.iter().find(|window| window.id == id)
+    }
+
+    fn window_mut(&mut self, id: u64) -> Option<&mut Window> {
+        self.windows.iter_mut().find(|window| window.id == id)
     }
 }

@@ -4,7 +4,6 @@ use smithay::backend::renderer::Color32F;
 pub struct Theme {
     pub background: Color32F,
     /// The title bar, for windows that have one.
-    pub bar_height: i32,
     pub bar_in_use: Color32F,
     pub bar: Color32F,
     /// Behind a button under the pointer. Close has its own.
@@ -19,7 +18,6 @@ pub struct Theme {
 
 pub const MAIN_DARK: Theme = Theme {
     background: hex(0x1A1C26),
-    bar_height: 32,
     bar_in_use: hex(0x1C1C20),
     bar: hex(0x141417),
     hover: Color32F::new(1.0, 1.0, 1.0, 0.12),

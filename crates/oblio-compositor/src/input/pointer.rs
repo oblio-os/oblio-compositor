@@ -14,7 +14,7 @@ const RIGHT_BUTTON: u32 = 0x111;
 
 impl Oblio {
     pub(super) fn moved<I: InputBackend>(&mut self, event: I::PointerMotionAbsoluteEvent) {
-        self.mouse = event.position_transformed(self.wayland.screen_size());
+        self.mouse = event.position_transformed(self.world.screen.into());
         if self.drag.is_some() {
             self.drag_along();
         } else {
@@ -58,6 +58,7 @@ impl Oblio {
                 match on {
                     _ if button != LEFT_BUTTON => {}
                     Some(on) => self.pressed = Some((id, on)),
+                    None if self.is_double_click(time) => self.switch_maximised(id),
                     None => self.start_move(id),
                 }
                 return;
@@ -104,11 +105,30 @@ impl Oblio {
         pointer.frame(self);
     }
 
-    /// A title bar's button. Minimise and maximise come when windows can do that.
+    /// A title bar's button.
     fn press(&mut self, id: u64, button: Button) {
-        if let (Button::Close, Some(window)) = (button, self.window(id)) {
-            window.surface.send_close();
+        match button {
+            Button::Minimise => self.minimise(id),
+            Button::Maximise => self.switch_maximised(id),
+            Button::Close => {
+                if let Some(window) = self.window(id) {
+                    window.surface.send_close();
+                }
+            }
         }
+    }
+
+    /// Two presses on a title bar within 0.4 seconds, in nearly the same spot.
+    fn is_double_click(&mut self, time: u32) -> bool {
+        let last = self.bar_pressed.take();
+        let double = last.is_some_and(|(then, there)| {
+            let away = self.mouse - there;
+            time.wrapping_sub(then) <= 400 && away.x.hypot(away.y) <= 6.0
+        });
+        if !double {
+            self.bar_pressed = Some((time, self.mouse));
+        }
+        double
     }
 
     /// Tell the app under the pointer where the pointer is. On an edge or a title bar it's ours, and no app hears of it.

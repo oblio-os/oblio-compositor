@@ -4,7 +4,7 @@ use smithay::{
     delegate_output,
     output::{Mode, Output, PhysicalProperties, Subpixel},
     reexports::wayland_server::DisplayHandle,
-    utils::{Logical, Physical, Size},
+    utils::{Physical, Size},
     wayland::output::OutputHandler,
 };
 
@@ -24,13 +24,12 @@ pub(super) fn new(display: &DisplayHandle) -> Output {
 }
 
 impl Wayland {
-    pub fn screen_size(&self) -> Size<i32, Logical> {
-        self.output.current_mode().map(|mode| mode.size.to_logical(1)).unwrap_or_default()
-    }
-
-    pub fn set_screen_size(&self, size: Size<i32, Physical>) {
+    /// Apps only hear of it when it's a new size.
+    pub fn tell_screen_size(&self, size: Size<i32, Physical>) {
         let mode = Mode { size, refresh: 60_000 };
-        self.output.change_current_state(Some(mode), None, None, Some((0, 0).into()));
+        if self.output.current_mode() != Some(mode) {
+            self.output.change_current_state(Some(mode), None, None, Some((0, 0).into()));
+        }
     }
 }
 

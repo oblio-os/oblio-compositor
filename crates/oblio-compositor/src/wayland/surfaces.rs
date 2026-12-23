@@ -36,11 +36,15 @@ impl CompositorHandler for Oblio {
     /// An app has a new picture ready. For a new window there's no picture yet: the app asks what it should look like.
     fn commit(&mut self, surface: &WlSurface) {
         on_commit_buffer_handler::<Self>(surface);
-        if let Some(window) = self.windows.iter_mut().find(|window| window.surface.wl_surface() == surface) {
-            window.has_new_picture();
+        if let Some(window) = self.windows.iter_mut().find(|window| window.surface.wl_surface() == surface)
+            // The window has another shape now, so something else may be under the pointer.
+            && window.has_new_picture()
+        {
+            self.tell_pointer(0);
         }
         self.tell_app_its_first_state(surface);
-        self.changed = true;
+        // What you can't see doesn't cost a new picture.
+        self.changed |= !self.is_hidden(surface);
     }
 }
 delegate_compositor!(Oblio);

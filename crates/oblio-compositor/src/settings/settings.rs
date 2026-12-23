@@ -4,14 +4,16 @@ use oblio_world::TitleBars;
 use smithay::backend::renderer::Color32F;
 use toml_edit::{DocumentMut, Item, TomlError};
 
-use super::color;
+use super::{ButtonSide, TitleBarSettings, color};
 use crate::theme::hex;
 
 /// Everything in the settings file.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Settings {
     pub windows: WindowSettings,
+    /// Which apps have a title bar, and how it looks.
     pub title_bars: TitleBars,
+    pub title_bar: TitleBarSettings,
 }
 
 /// How every window looks.
@@ -51,22 +53,49 @@ impl Settings {
             }
         }
 
-        let number = |name, range: RangeInclusive<i32>, default, now| {
+        let number = |item, name, range: RangeInclusive<i32>, default, now| {
             let read =
                 |item: &Item| Some(item.as_integer()?.clamp((*range.start()).into(), (*range.end()).into()) as i32);
-            value(name, windows(name), read, default, now)
+            value(name, item, read, default, now)
         };
         let color = |name, default, now| {
             value(name, windows(name), |item: &Item| color::from_text(item.as_str()?), default, now)
         };
         let windows = WindowSettings {
-            border_width: number("border_width", 0..=6, default.border_width, now.windows.border_width),
-            corner_radius: number("corner_radius", 0..=24, default.corner_radius, now.windows.corner_radius),
+            border_width: number(
+                windows("border_width"),
+                "border_width",
+                0..=6,
+                default.border_width,
+                now.windows.border_width,
+            ),
+            corner_radius: number(
+                windows("corner_radius"),
+                "corner_radius",
+                0..=24,
+                default.corner_radius,
+                now.windows.corner_radius,
+            ),
             accent_color: color("accent_color", default.accent_color, now.windows.accent_color),
             inactive_color: color("inactive_color", default.inactive_color, now.windows.inactive_color),
-            resize_area: number("resize_area", 2..=30, default.resize_area, now.windows.resize_area),
+            resize_area: number(
+                windows("resize_area"),
+                "resize_area",
+                2..=30,
+                default.resize_area,
+                now.windows.resize_area,
+            ),
         };
-        Ok(Self { windows, title_bars })
+        let (default, now) = (TitleBarSettings::default(), now.title_bar);
+        let side = |item: &Item| ButtonSide::from_text(item.as_str()?);
+        let title_bar = TitleBarSettings {
+            height: number(bars("height"), "height", 24..=48, default.height, now.height),
+            show_title: value("show_title", bars("show_title"), Item::as_bool, default.show_title, now.show_title),
+            title_size: number(bars("title_size"), "title_size", 6..=40, default.title_size, now.title_size),
+            icon_size: number(bars("icon_size"), "icon_size", 6..=28, default.icon_size, now.icon_size),
+            buttons: value("buttons", bars("buttons"), side, default.buttons, now.buttons),
+        };
+        Ok(Self { windows, title_bars, title_bar })
     }
 }
 

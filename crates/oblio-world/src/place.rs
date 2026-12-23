@@ -68,12 +68,6 @@ impl Place {
         }
     }
 
-    /// The part inside the border and under the title bar, where the app is.
-    pub fn inside(self, border: i32, title_bar: i32) -> Self {
-        let (width, height) = (self.width - 2 * border, self.height - 2 * border - title_bar);
-        Self { x: self.x + border, y: self.y + border + title_bar, width, height }
-    }
-
     /// Pull some edges by this much. The opposite edges never move: a pulled edge stops when the window gets too small, or
     /// when the window would go out of reach.
     pub fn pulled(self, edges: Edges, by: (i32, i32), smallest: (i32, i32), screen: (i32, i32)) -> Self {
@@ -94,7 +88,7 @@ impl Place {
     }
 
     /// The same place for a window that has another size than we asked for. The edges you didn't pull stay still.
-    pub fn with_size(self, width: i32, height: i32, pulled: Edges) -> Self {
+    pub fn with_size(self, (width, height): (i32, i32), pulled: Edges) -> Self {
         let x = if pulled.left { self.x + self.width - width } else { self.x };
         let y = if pulled.top { self.y + self.height - height } else { self.y };
         Self { x, y, width, height }

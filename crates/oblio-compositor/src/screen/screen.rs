@@ -1,5 +1,6 @@
 use std::error::Error;
 
+use oblio_world::Fit;
 use smithay::{
     backend::{
         egl::{context::GlAttributes, ffi::egl},
@@ -9,8 +10,10 @@ use smithay::{
                 Kind, RenderElement,
                 memory::MemoryRenderBufferRenderElement,
                 surface::{WaylandSurfaceRenderElement, render_elements_from_surface_tree},
+                utils::RescaleRenderElement,
             },
             gles::{GlesError, GlesFrame, GlesRenderer},
+            utils::import_surface_tree,
         },
         winit::{self, WinitEventLoop, WinitGraphicsBackend},
     },
@@ -31,9 +34,18 @@ use crate::{
 /// What an app drew, where it goes, and what we draw around it.
 pub struct Picture {
     pub surface: WlSurface,
-    pub corner: Point<i32, Logical>,
+    /// Where the part that counts starts in it. Before that is only a shadow, for example.
+    pub skip: Point<i32, Logical>,
+    pub fit: Fit,
     pub border: Option<Border>,
     pub bar: Option<TitleBar>,
+}
+
+/// A picture in its place, ready to be drawn.
+struct Ready<'a> {
+    parts: Vec<RescaleRenderElement<WaylandSurfaceRenderElement<GlesRenderer>>>,
+    border: Option<&'a Border>,
+    bar: Option<MemoryRenderBufferRenderElement<GlesRenderer>>,
 }
 
 /// What we draw on. For now that's a window on the desktop we run in.
@@ -64,6 +76,7 @@ impl Screen {
         Ok((Self { window, borders, painter: Painter::new(theme) }, person))
     }
 
+    /// How big it is at this moment. It can change any time.
     pub fn size(&self) -> Size<i32, Physical> {
         self.window.window_size()
     }
@@ -77,37 +90,24 @@ impl Screen {
         window.set_cursor_visible(matches!(cursor, CursorImageStatus::Named(_)));
     }
 
+    /// Give the graphics card what an app drew. That's the slow part of drawing, and it doesn't depend on the screen's size.
+    pub fn load(&mut self, surface: &WlSurface) -> Result<(), GlesError> {
+        import_surface_tree(self.window.renderer(), surface)
+    }
+
     /// Draw the background, then everything on it. What is in front goes first in the list.
-    pub fn draw(&mut self, theme: &Theme, pictures: &[Picture]) -> Result<(), Box<dyn Error>> {
-        let size = self.size();
-        let everything = Rectangle::from_size(size);
+    pub fn draw(
+        &mut self,
+        size: Size<i32, Physical>,
+        theme: &Theme,
+        pictures: &[Picture],
+    ) -> Result<(), Box<dyn Error>> {
+        let ready = self.prepare(theme, pictures)?;
         {
             let (renderer, mut canvas) = self.window.bind()?;
-            let mut ready = Vec::new();
-            for Picture { surface, corner, border, bar } in pictures {
-                let corner = corner.to_physical(1);
-                let parts: Vec<WaylandSurfaceRenderElement<GlesRenderer>> =
-                    render_elements_from_surface_tree(renderer, surface, corner, 1.0, 1.0, Kind::Unspecified);
-                let bar = bar.as_ref().map(|bar| {
-                    let picture = self.painter.picture(bar, theme);
-                    let corner = (f64::from(bar.place.x), f64::from(bar.place.y));
-                    MemoryRenderBufferRenderElement::from_buffer(
-                        renderer,
-                        corner,
-                        &picture,
-                        None,
-                        None,
-                        None,
-                        Kind::Unspecified,
-                    )
-                });
-                ready.push((parts, border, bar.transpose()?));
-            }
-            let windows: Vec<u64> = pictures.iter().filter_map(|picture| Some(picture.bar.as_ref()?.window)).collect();
-            self.painter.keep_only(&windows);
             let mut frame = renderer.render(&mut canvas, size, Transform::Flipped180)?;
-            frame.clear(theme.background, &[everything])?;
-            for (parts, border, bar) in ready.iter().rev() {
+            frame.clear(theme.background, &[Rectangle::from_size(size)])?;
+            for Ready { parts, border, bar } in ready.iter().rev() {
                 if let Some(border) = border {
                     self.borders.draw(&mut frame, border, size)?;
                     self.borders.cut(&mut frame, border, size);
@@ -122,8 +122,32 @@ impl Screen {
             }
             let _ = frame.finish()?;
         }
-        self.window.submit(Some(&[everything]))?;
+        self.window.submit(None)?;
         self.dont_wait()
+    }
+
+    /// Put everything in its place, and paint the title bars that changed.
+    fn prepare<'a>(&mut self, theme: &Theme, pictures: &'a [Picture]) -> Result<Vec<Ready<'a>>, GlesError> {
+        let renderer = self.window.renderer();
+        let mut ready = Vec::new();
+        for Picture { surface, skip, fit, border, bar } in pictures {
+            let corner = Point::from(fit.corner);
+            let start = corner + Point::from(fit.start) - skip.to_physical(1);
+            let parts: Vec<WaylandSurfaceRenderElement<GlesRenderer>> =
+                render_elements_from_surface_tree(renderer, surface, start, 1.0, 1.0, Kind::Unspecified);
+            let stretched = |part| RescaleRenderElement::from_element(part, corner, fit.stretch);
+            let bar = bar.as_ref().map(|bar| {
+                let picture = self.painter.picture(bar, theme);
+                let corner = (f64::from(bar.place.x), f64::from(bar.place.y));
+                let kind = Kind::Unspecified;
+                MemoryRenderBufferRenderElement::from_buffer(renderer, corner, &picture, None, None, None, kind)
+            });
+            let parts = parts.into_iter().map(stretched).collect();
+            ready.push(Ready { parts, border: border.as_ref(), bar: bar.transpose()? });
+        }
+        let windows: Vec<u64> = pictures.iter().filter_map(|picture| Some(picture.bar.as_ref()?.window)).collect();
+        self.painter.keep_only(&windows);
+        Ok(ready)
     }
 
     /// Hand over a picture and carry on. Otherwise the graphics driver makes us stand still until the screen is ready, up to

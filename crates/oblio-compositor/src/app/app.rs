@@ -15,7 +15,7 @@ use super::{AppWindow, wake};
 use crate::{
     input::Drag,
     screen::Screen,
-    settings::{self, Settings, WindowSettings},
+    settings::{self, Settings, TitleBarSettings, WindowSettings},
     theme::{MAIN_DARK, Theme},
     title_bar::Button,
     wayland::Wayland,
@@ -30,6 +30,7 @@ pub struct Oblio {
     pub world: World,
     pub theme: Theme,
     pub window_settings: WindowSettings,
+    pub title_bar_settings: TitleBarSettings,
     /// The real window behind each number in the world.
     pub windows: Vec<AppWindow>,
     /// What we need to talk to apps.
@@ -42,6 +43,8 @@ pub struct Oblio {
     pub bar: Option<(u64, Option<Button>)>,
     /// The title bar button you're holding down.
     pub pressed: Option<(u64, Button)>,
+    /// When and where you last pressed an empty part of a title bar.
+    pub bar_pressed: Option<(u32, Point<f64, Logical>)>,
     /// The pointer that the app under it asked for.
     pub app_cursor: CursorImageStatus,
     /// The window you're dragging, if you are.
@@ -62,12 +65,14 @@ impl Oblio {
             world: World::new(),
             theme: MAIN_DARK,
             window_settings: WindowSettings::default(),
+            title_bar_settings: TitleBarSettings::default(),
             windows: Vec::new(),
             wayland: Wayland::new(display)?,
             mouse: Point::default(),
             edge: None,
             bar: None,
             pressed: None,
+            bar_pressed: None,
             app_cursor: CursorImageStatus::default_named(),
             drag: None,
             changed: true,
@@ -85,6 +90,9 @@ impl Oblio {
 
         let mut oblio = Self::new(&display.handle(), app, socket)?;
         oblio.resize(screen.size());
+        if let Err(error) = settings::bring_up_to_date() {
+            eprintln!("settings: {error}");
+        }
         oblio.read_settings();
         oblio.open_app();
 
@@ -100,11 +108,18 @@ impl Oblio {
             display.dispatch_clients(&mut oblio)?;
 
             if oblio.changed && drawn.elapsed() >= BETWEEN_PICTURES {
-                oblio.changed = false;
                 drawn = Instant::now();
-                oblio.tell_apps_their_state();
                 screen.set_cursor(&oblio.cursor());
-                screen.draw(&oblio.theme, &oblio.pictures())?;
+                for window in oblio.visible() {
+                    screen.load(window.surface.wl_surface())?;
+                }
+                // The size can change any moment, so the slow work is done before we ask. Everything from here on uses this one:
+                // what we tell the apps, where things go, and what we draw on.
+                let size = screen.size();
+                oblio.resize(size);
+                oblio.changed = false;
+                oblio.tell_apps_their_state();
+                screen.draw(size, &oblio.theme, &oblio.pictures())?;
                 oblio.tell_apps_drawn(start.elapsed());
             }
             display.flush_clients()?;
@@ -114,12 +129,17 @@ impl Oblio {
 
     /// The settings file is new or changed. With a mistake in it, everything stays as it was.
     pub fn read_settings(&mut self) {
-        let now = Settings { windows: self.window_settings.clone(), title_bars: self.world.title_bars.clone() };
+        let now = Settings {
+            windows: self.window_settings.clone(),
+            title_bars: self.world.title_bars.clone(),
+            title_bar: self.title_bar_settings,
+        };
         match settings::read(&now) {
             Ok(new) if new == now => {}
             Ok(new) => {
                 self.window_settings = new.windows;
                 self.world.title_bars = new.title_bars;
+                self.title_bar_settings = new.title_bar;
                 self.world_changed();
             }
             Err(error) => eprintln!("settings: {error}"),
@@ -136,11 +156,13 @@ impl Oblio {
         }
     }
 
-    /// The screen has this size now.
-    pub fn resize(&mut self, size: Size<i32, Physical>) {
-        self.wayland.set_screen_size(size);
-        self.world.screen = (size.w, size.h);
-        self.changed = true;
+    /// The screen has this size now. The world is the one that remembers it.
+    fn resize(&mut self, size: Size<i32, Physical>) {
+        if self.world.screen != (size.w, size.h) {
+            self.world.screen = (size.w, size.h);
+            self.tell_pointer(0);
+        }
+        self.wayland.tell_screen_size(size);
     }
 
     /// The world changed: give the keyboard and the pointer to the windows that should have them now.

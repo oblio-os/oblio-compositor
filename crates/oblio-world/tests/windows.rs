@@ -9,6 +9,8 @@ fn a_window_knows_its_number_and_its_app() {
         desktop: 1,
         place: Place { x: 0, y: 0, width: 100, height: 100 },
         pulled: Edges::default(),
+        maximised: false,
+        fullscreen: false,
     };
     assert_eq!(window.id, 1);
     assert_eq!(window.app, "files");

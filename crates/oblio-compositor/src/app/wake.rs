@@ -29,8 +29,8 @@ pub fn up_for(
     // 1. The person did something.
     on.insert_source(person, |event, _, oblio| match event {
         WinitEvent::Input(event) => oblio.input(event),
-        WinitEvent::Resized { size, .. } => oblio.resize(size),
-        WinitEvent::Redraw => oblio.changed = true,
+        // The next picture asks for the size itself.
+        WinitEvent::Resized { .. } | WinitEvent::Redraw => oblio.changed = true,
         WinitEvent::CloseRequested => oblio.closed = true,
         _ => {}
     })

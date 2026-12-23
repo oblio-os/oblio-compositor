@@ -11,16 +11,41 @@ use super::Settings;
 /// What a new person gets.
 pub const DEFAULT: &str = include_str!("default.toml");
 
-/// Read the settings, or make the file if there's none. With a mistake in it, everything stays as it is `now`.
+/// When Oblio starts: a file from an older Oblio gets the settings it doesn't have yet, so you can see what there is.
+pub fn bring_up_to_date() -> Result<(), Box<dyn Error>> {
+    match fs::read_to_string(path()?) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => write(DEFAULT),
+        text => match with_missing_settings(&text?)? {
+            Some(new) => write(&new),
+            None => Ok(()),
+        },
+    }
+}
+
+/// The same text with every setting it lacks, and the comment that explains it. Nothing if it lacks none.
+pub fn with_missing_settings(text: &str) -> Result<Option<String>, Box<dyn Error>> {
+    let mut file: DocumentMut = text.parse()?;
+    let all: DocumentMut = DEFAULT.parse()?;
+    let mut missing = false;
+    for (name, settings) in all.iter() {
+        let Some(settings) = settings.as_table() else { continue };
+        let table = file.entry(name).or_insert_with(toml_edit::table).as_table_mut();
+        // Written in another way than ours, like on one line: then we leave it alone.
+        let Some(table) = table else { continue };
+        for (name, _) in settings.iter().filter(|(_, setting)| setting.is_value()) {
+            if let (false, Some((name, setting))) = (table.contains_key(name), settings.get_key_value(name)) {
+                table.insert_formatted(name, setting.clone());
+                missing = true;
+            }
+        }
+    }
+    Ok(missing.then(|| file.to_string()))
+}
+
+/// Read the settings. With a mistake in the file, everything stays as it is `now`.
 pub fn read(now: &Settings) -> Result<Settings, Box<dyn Error>> {
     let path = path()?;
-    let text = match fs::read_to_string(&path) {
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            write(DEFAULT)?;
-            DEFAULT.to_owned()
-        }
-        text => text?,
-    };
+    let text = fs::read_to_string(&path)?;
     Settings::from_text(&text, now).map_err(|error| format!("{} has a mistake:\n{error}", path.display()).into())
 }
 

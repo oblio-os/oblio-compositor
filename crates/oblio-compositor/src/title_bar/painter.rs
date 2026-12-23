@@ -10,8 +10,8 @@ use smithay::{
     utils::Transform,
 };
 
-use super::{Button, Layout, canvas::Canvas, fonts::Fonts};
-use crate::theme::Theme;
+use super::{Button, Layout, canvas::Canvas, fonts::Fonts, icon};
+use crate::{settings::TitleBarSettings, theme::Theme};
 
 /// A title bar, as it should look now.
 #[derive(Clone)]
@@ -20,6 +20,8 @@ pub struct TitleBar {
     pub place: Place,
     pub title: String,
     pub in_use: bool,
+    pub maximised: bool,
+    pub look: TitleBarSettings,
     /// The button under the pointer, and whether you're pressing it.
     pub lit: Option<(Button, bool)>,
 }
@@ -29,6 +31,7 @@ impl TitleBar {
     fn looks_like(&self, other: &Self) -> bool {
         (self.window, self.place.width, self.place.height) == (other.window, other.place.width, other.place.height)
             && (&self.title, self.in_use, self.lit) == (&other.title, other.in_use, other.lit)
+            && (self.maximised, self.look) == (other.maximised, other.look)
     }
 }
 
@@ -72,21 +75,21 @@ impl Painter {
 
     fn paint(&mut self, bar: &TitleBar, theme: &Theme) -> Canvas {
         let (back, text) = if bar.in_use { (theme.bar_in_use, theme.text) } else { (theme.bar, theme.text_dim) };
-        let layout = Layout { width: bar.place.width, height: bar.place.height };
+        let layout = Layout::new(bar.place.width, bar.place.height, &bar.look);
         let mut canvas = Canvas::filled(layout.width, layout.height, back);
 
-        for button in Button::ALL {
-            if let Some(x) = layout.button(button) {
-                let lit = bar.lit.filter(|(lit, _)| *lit == button).map(|(_, pressed)| pressed);
-                paint_button(&mut canvas, &layout, button, x, lit, text, theme);
-            }
+        for (button, x) in layout.buttons() {
+            let lit = bar.lit.filter(|(lit, _)| *lit == button).map(|(_, pressed)| pressed);
+            paint_button(&mut canvas, &layout, bar, button, x, lit, text, theme);
         }
-        self.paint_title(&mut canvas, &layout, &bar.title, text);
+        if bar.look.show_title {
+            self.paint_title(&mut canvas, &layout, bar, text);
+        }
         canvas
     }
 
     /// In the middle of the bar while it fits, and cut with "…" when it's too long.
-    fn paint_title(&mut self, canvas: &mut Canvas, layout: &Layout, title: &str, color: Color32F) {
+    fn paint_title(&mut self, canvas: &mut Canvas, layout: &Layout, bar: &TitleBar, color: Color32F) {
         if let Some(loading) = self.loading.take() {
             self.fonts = loading.join().ok();
         }
@@ -94,9 +97,9 @@ impl Painter {
         let (from, to) = layout.title();
         let height = layout.height as f32;
 
-        // Capitals are equally tall in every font: 32% of the bar.
+        // The same size in every font: what counts is how tall its capitals are, and usually that's 70%.
         let capitals = fonts.capitals;
-        let size = (height * 0.32 / capitals).round().max(6.0);
+        let size = (bar.look.fitting_title(layout.height) as f32 * 0.7 / capitals).round().max(1.0);
         if to - from < size as i32 {
             return;
         }
@@ -106,7 +109,7 @@ impl Painter {
         line.set_ellipsize(Ellipsize::End(EllipsizeHeightLimit::Lines(1)));
         line.set_size(Some((to - from) as f32), Some(height));
         // A title is one line, whatever the app puts in it.
-        let title: String = title.chars().map(|letter| if letter.is_control() { ' ' } else { letter }).collect();
+        let title: String = bar.title.chars().map(|letter| if letter.is_control() { ' ' } else { letter }).collect();
         line.set_text(&title, &fonts.attributes(), Shaping::Advanced, None);
         line.shape_until_scroll(&mut fonts.all, false);
         let Some((width, baseline)) = line.layout_runs().next().map(|run| (run.line_w.ceil() as i32, run.line_y))
@@ -128,20 +131,24 @@ impl Painter {
 }
 
 /// An icon, in a circle while the pointer is on it. `lit` says whether you're pressing it.
+#[allow(clippy::too_many_arguments)]
 fn paint_button(
     canvas: &mut Canvas,
     layout: &Layout,
+    bar: &TitleBar,
     button: Button,
     x: i32,
     lit: Option<bool>,
     text: Color32F,
     theme: &Theme,
 ) {
-    let thick = (layout.share(30) / 10).max(1);
+    let size = bar.look.fitting_icon(layout.height);
+    let thick = icon::thickness(size);
     // All odd or all even, like the line: then the icon is exactly in the middle of its circle.
     let like_the_line = |size: i32| if (size - thick) % 2 == 0 { size } else { size + 1 };
-    let icon = like_the_line(layout.share(30).max(8));
-    let circle = like_the_line(layout.share(72));
+    let size = like_the_line(size);
+    // A big icon gets a bigger circle, as far as the bar allows.
+    let circle = like_the_line(layout.share(72).max(size * 3 / 2).min(layout.height - 2));
 
     let mut color = text;
     if let Some(pressed) = lit {
@@ -156,18 +163,6 @@ fn paint_button(
             color = theme.close_text;
         }
     }
-
-    let start = (layout.height - icon) / 2;
-    let half = thick as f32 / 2.0;
-    let (left, top) = ((x + start) as f32 + half, start as f32 + half);
-    let (right, bottom) = (left + (icon - thick) as f32, top + (icon - thick) as f32);
-    let corners = [(left, top), (right, top), (right, bottom), (left, bottom)];
-    let lines: &[(usize, usize)] = match button {
-        Button::Minimise => &[(3, 2)],
-        Button::Maximise => &[(0, 1), (1, 2), (2, 3), (3, 0)],
-        Button::Close => &[(0, 2), (1, 3)],
-    };
-    for (from, to) in lines {
-        canvas.line(corners[*from], corners[*to], thick as f32, color);
-    }
+    let start = (layout.height - size) / 2;
+    icon::draw(canvas, button, bar.maximised, (x + start, start), size, color);
 }

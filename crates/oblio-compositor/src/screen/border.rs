@@ -9,10 +9,10 @@ use smithay::{
     utils::{Physical, Rectangle, Size},
 };
 
-/// The border around a window. Its place is the whole window, so the border is the outermost part of it.
+/// The border around a window: everything between these two places.
 pub struct Border {
-    pub place: Place,
-    pub width: i32,
+    pub outer: Place,
+    pub inner: Place,
     /// How round the window is inside the border. The outside follows the same curve.
     pub radius: i32,
     pub color: Color32F,
@@ -45,19 +45,19 @@ impl BorderPrograms {
         border: &Border,
         screen: Size<i32, Physical>,
     ) -> Result<(), GlesError> {
-        let Place { x, y, width, height } = border.place;
-        if border.width == 0 || width <= 0 || height <= 0 {
+        let Place { x, y, width, height } = border.outer;
+        if border.inner == border.outer || width <= 0 || height <= 0 {
             return Ok(());
         }
         let radius = border.inner_radius();
-        let outer_radius = if radius > 0.0 { radius + border.width as f32 } else { 0.0 };
+        let outer_radius = if radius > 0.0 { radius + (border.inner.x - x) as f32 } else { 0.0 };
         let color = border.color;
         let place = Rectangle::new((x, y).into(), (width, height).into());
         let size = (width, height).into();
         let about = [
             Uniform::new("color", (color.r(), color.g(), color.b(), color.a())),
-            Uniform::new("outer", from_below(border.place, screen)),
-            Uniform::new("inner", from_below(border.place.inside(border.width, 0), screen)),
+            Uniform::new("outer", from_below(border.outer, screen)),
+            Uniform::new("inner", from_below(border.inner, screen)),
             Uniform::new("outer_radius", outer_radius),
             Uniform::new("inner_radius", radius),
         ];
@@ -66,7 +66,7 @@ impl BorderPrograms {
 
     /// From now on, everything drawn is cut to the inside of this border, until `stop_cutting`.
     pub fn cut(&self, frame: &mut GlesFrame<'_, '_>, border: &Border, screen: Size<i32, Physical>) {
-        let window = Uniform::new("window", from_below(border.place.inside(border.width, 0), screen));
+        let window = Uniform::new("window", from_below(border.inner, screen));
         let radius = Uniform::new("radius", border.inner_radius());
         frame.override_default_tex_program(self.picture.clone(), vec![window, radius]);
     }
@@ -79,8 +79,7 @@ impl BorderPrograms {
 impl Border {
     /// A small window can't be rounder than a circle.
     fn inner_radius(&self) -> f32 {
-        let inside = self.place.inside(self.width, 0);
-        self.radius.min(inside.width / 2).min(inside.height / 2).max(0) as f32
+        self.radius.min(self.inner.width / 2).min(self.inner.height / 2).max(0) as f32
     }
 }
 

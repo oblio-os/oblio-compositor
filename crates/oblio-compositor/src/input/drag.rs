@@ -1,4 +1,4 @@
-use oblio_world::{Edges, Place};
+use oblio_world::{Edges, Place, Shape};
 use smithay::utils::{Logical, Point};
 
 use crate::app::Oblio;
@@ -19,16 +19,21 @@ pub enum Drag {
     },
 }
 
+// A window that fills the screen can't be dragged. It has to be made smaller first.
 impl Oblio {
     pub fn start_move(&mut self, window: u64) {
-        if let Some(place) = self.world.place(window) {
+        if self.world.shape(window) == Shape::Normal
+            && let Some(place) = self.world.place(window)
+        {
             let corner = Point::from((place.x, place.y)).to_f64();
             self.drag = Some(Drag::Move { window, hold: self.mouse - corner });
         }
     }
 
     pub fn start_resize(&mut self, window: u64, edges: Edges) {
-        if let Some(from) = self.shown(window) {
+        if self.world.shape(window) == Shape::Normal
+            && let Some(from) = self.window(window).and_then(|window| self.shown(window))
+        {
             self.drag = Some(Drag::Resize { window, edges, from, mouse: self.mouse });
             self.drag_along();
         }
@@ -36,7 +41,7 @@ impl Oblio {
 
     /// Resize from anywhere on the window.
     pub(super) fn start_resize_here(&mut self, window: u64) {
-        if let Some(place) = self.shown(window) {
+        if let Some(place) = self.window(window).and_then(|window| self.shown(window)) {
             let mouse = self.mouse.to_i32_floor::<i32>();
             self.start_resize(window, place.nearest_edges(mouse.x, mouse.y));
         }

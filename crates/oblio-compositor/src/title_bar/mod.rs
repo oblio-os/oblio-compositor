@@ -1,5 +1,6 @@
 mod canvas;
 mod fonts;
+mod icon;
 mod layout;
 mod painter;
 

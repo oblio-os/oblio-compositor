@@ -14,6 +14,15 @@ resize_area = 10
 [title_bars]
 # For every app without its own choice below.
 show = false
+# How tall the bar is, in pixels: 24 to 48.
+height = 32
+# The window's title in the bar, and how big its letters are, in pixels: 6 to 40. It never gets bigger than what fits.
+show_title = true
+title_size = 15
+# How big the minimise, maximise and close icons are, in pixels: 6 to 28. They never get bigger than what fits.
+icon_size = 11
+# Where those buttons are: "left", "right" or "hidden".
+buttons = "right"
 
 # Apps with their own choice, like: "org.kde.konsole" = true
 [title_bars.apps]

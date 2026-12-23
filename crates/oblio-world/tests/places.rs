@@ -1,4 +1,4 @@
-use oblio_world::{Edges, Place, World};
+use oblio_world::{Edges, Frame, Place, World};
 
 /// The screen is 1000 x 600 in these.
 fn a_window_on_a_screen() -> (World, u64) {
@@ -69,7 +69,7 @@ fn an_app_that_takes_another_size_keeps_the_opposite_corner_still() {
     let from = world.place(id).unwrap();
     world.resize_window(id, from, LEFT_TOP, (-100, -50), (160, 100));
     // We asked for 700 x 440. The app rounds it down.
-    assert_eq!(world.shown(id, 693, 432), Some(Place { x: 107, y: 63, width: 693, height: 432 }));
+    assert_eq!(world.shown(id, Frame::default(), (693, 432)), Some(Place { x: 107, y: 63, width: 693, height: 432 }));
 }
 
 #[test]

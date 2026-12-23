@@ -1,4 +1,4 @@
-use oblio_world::Edges;
+use oblio_world::{Edges, Fit};
 use smithay::{
     input::pointer::{CursorIcon, CursorImageStatus, CursorImageSurfaceData},
     utils::{IsAlive, Logical, Point},
@@ -29,7 +29,8 @@ impl Oblio {
             let about = states.data_map.get::<CursorImageSurfaceData>();
             about.and_then(|about| about.lock().ok()).map(|about| about.hotspot).unwrap_or_default()
         });
-        Some(Picture { surface, corner: self.mouse.to_i32_round() - tip, border: None, bar: None })
+        let fit = Fit::exact(self.mouse.to_i32_round().into());
+        Some(Picture { surface, skip: tip, fit, border: None, bar: None })
     }
 }
 

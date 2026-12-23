@@ -1,12 +1,12 @@
 use std::error::Error;
 
-use oblio_world::Place;
+use oblio_world::{Place, Shape};
 use smithay::wayland::{
     compositor::with_states,
     shell::xdg::{ToplevelSurface, XdgToplevelSurfaceData},
 };
 
-use super::{AppWindow, Frame, Oblio};
+use super::{AppWindow, Oblio};
 use crate::{
     settings,
     title_bar::{Button, Layout, TitleBar},
@@ -21,9 +21,11 @@ impl Oblio {
         let hovered = under.and_then(|(_, button)| Some((button?, false)));
         Some(TitleBar {
             window: id,
-            place: self.bar_place(id)?,
+            place: self.bar_place(window)?,
             title: about(&window.surface).0,
             in_use: self.world.keyboard() == Some(id),
+            maximised: window.frame().shape == Shape::Maximised,
+            look: self.title_bar_settings,
             lit: pressed.or(hovered),
         })
     }
@@ -31,17 +33,14 @@ impl Oblio {
     /// The window whose title bar is under the pointer, and the button there.
     pub fn title_bar_under_mouse(&self) -> Option<(u64, Option<Button>)> {
         let mouse = self.mouse.to_i32_floor::<i32>();
-        let on_it = |id: &u64| self.shown(*id).is_some_and(|place| place.contains(mouse.x, mouse.y));
-        let id = self.world.on_screen().into_iter().find(on_it)?;
-        let bar = self.bar_place(id).filter(|bar| bar.contains(mouse.x, mouse.y))?;
-        Some((id, Layout { width: bar.width, height: bar.height }.button_at(mouse.x - bar.x)))
+        let on_it = |window: &&AppWindow| self.shown(window).is_some_and(|place| place.contains(mouse.x, mouse.y));
+        let window = self.visible().into_iter().find(on_it)?;
+        let bar = self.bar_place(window).filter(|bar| bar.contains(mouse.x, mouse.y))?;
+        Some((window.id, Layout::new(bar.width, bar.height, &self.title_bar_settings).button_at(mouse.x - bar.x)))
     }
 
-    /// Inside the border, above the app.
-    fn bar_place(&self, id: u64) -> Option<Place> {
-        let Frame { border, bar: height } = self.window(id)?.frame;
-        let inside = self.shown(id)?.inside(border, 0);
-        (height > 0 && inside.width > 0).then_some(Place { height, ..inside })
+    fn bar_place(&self, window: &AppWindow) -> Option<Place> {
+        window.frame().title_bar(self.shown(window)?)
     }
 
     /// The app told us its name or a new title.

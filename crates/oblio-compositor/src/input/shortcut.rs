@@ -6,6 +6,10 @@ pub enum Shortcut {
     OpenApp,
     Previous,
     Close,
+    Minimise,
+    BringBackLast,
+    Maximise,
+    Fullscreen,
     /// For the app you're using, and for all of them.
     TitleBar,
     AllTitleBars,
@@ -18,6 +22,10 @@ impl Shortcut {
             '\r' => Some(Self::OpenApp),
             'p' => Some(Self::Previous),
             'q' => Some(Self::Close),
+            'c' => Some(Self::Minimise),
+            'C' => Some(Self::BringBackLast),
+            'd' => Some(Self::Maximise),
+            'f' => Some(Self::Fullscreen),
             't' => Some(Self::TitleBar),
             'T' => Some(Self::AllTitleBars),
             '1'..='9' => key.to_digit(10).map(|desktop| Self::GoTo(desktop.into())),
@@ -28,9 +36,14 @@ impl Shortcut {
 
 impl Oblio {
     pub(super) fn shortcut(&mut self, shortcut: Shortcut) {
+        let in_use = self.world.keyboard();
         match shortcut {
             Shortcut::OpenApp => self.open_app(),
             Shortcut::Previous => self.world.use_previous(),
+            Shortcut::Minimise => in_use.into_iter().for_each(|id| self.minimise(id)),
+            Shortcut::Maximise => in_use.into_iter().for_each(|id| self.switch_maximised(id)),
+            Shortcut::Fullscreen => in_use.into_iter().for_each(|id| self.switch_fullscreen(id)),
+            Shortcut::BringBackLast => self.world.bring_back_last(),
             Shortcut::TitleBar => self.switch_title_bar(),
             Shortcut::AllTitleBars => self.switch_all_title_bars(),
             Shortcut::GoTo(desktop) => self.world.go_to(desktop),
