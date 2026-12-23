@@ -26,3 +26,10 @@ buttons = "right"
 
 # Apps with their own choice, like: "org.kde.konsole" = true
 [title_bars.apps]
+
+[cursor]
+# The name of a cursor theme: a folder in ~/.local/share/icons, ~/.icons or /usr/share/icons, with a folder "cursors" in it.
+# "default" is the one your system uses.
+theme = "default"
+# How big it is, in pixels: 12 to 144. A theme has only a few sizes, often 24, 36 and 48. You get the nearest one.
+size = 24

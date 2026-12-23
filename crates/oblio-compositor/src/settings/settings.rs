@@ -4,7 +4,7 @@ use oblio_world::TitleBars;
 use smithay::backend::renderer::Color32F;
 use toml_edit::{DocumentMut, Item, TomlError};
 
-use super::{ButtonSide, TitleBarSettings, color};
+use super::{ButtonSide, CursorSettings, TitleBarSettings, color};
 use crate::theme::hex;
 
 /// Everything in the settings file.
@@ -14,6 +14,7 @@ pub struct Settings {
     /// Which apps have a title bar, and how it looks.
     pub title_bars: TitleBars,
     pub title_bar: TitleBarSettings,
+    pub cursor: CursorSettings,
 }
 
 /// How every window looks.
@@ -41,6 +42,7 @@ impl Settings {
         let default = WindowSettings::default();
         let windows = |name: &str| file.get("windows")?.get(name);
         let bars = |name: &str| file.get("title_bars")?.get(name);
+        let cursor = |name: &str| file.get("cursor")?.get(name);
 
         let mut title_bars = TitleBars {
             all: value("show", bars("show"), Item::as_bool, false, now.title_bars.all),
@@ -86,6 +88,12 @@ impl Settings {
                 now.windows.resize_area,
             ),
         };
+        let default = CursorSettings::default();
+        let name = |item: &Item| Some(item.as_str()?.to_owned());
+        let cursor = CursorSettings {
+            theme: value("theme", cursor("theme"), name, default.theme, now.cursor.theme.clone()),
+            size: number(cursor("size"), "size", 12..=144, default.size, now.cursor.size),
+        };
         let (default, now) = (TitleBarSettings::default(), now.title_bar);
         let side = |item: &Item| ButtonSide::from_text(item.as_str()?);
         let title_bar = TitleBarSettings {
@@ -95,7 +103,7 @@ impl Settings {
             icon_size: number(bars("icon_size"), "icon_size", 6..=28, default.icon_size, now.icon_size),
             buttons: value("buttons", bars("buttons"), side, default.buttons, now.buttons),
         };
-        Ok(Self { windows, title_bars, title_bar })
+        Ok(Self { windows, title_bars, title_bar, cursor })
     }
 }
 

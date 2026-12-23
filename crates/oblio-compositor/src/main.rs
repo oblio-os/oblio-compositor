@@ -4,6 +4,7 @@
 
 mod app;
 mod input;
+mod mouse;
 mod screen;
 mod settings;
 mod theme;

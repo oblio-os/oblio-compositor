@@ -24,9 +24,9 @@ impl Oblio {
         self.let_go();
     }
 
-    /// A window you're dragging would jump back to the pointer.
+    /// A window you're dragging would jump back to the mouse.
     fn let_go(&mut self) {
-        self.drag = None;
+        self.mouse.held = None;
         self.world_changed();
     }
 }

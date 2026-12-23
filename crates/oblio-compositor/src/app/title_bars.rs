@@ -8,6 +8,7 @@ use smithay::wayland::{
 
 use super::{AppWindow, Oblio};
 use crate::{
+    mouse::{Held, Over},
     settings,
     title_bar::{Button, Layout, TitleBar},
 };
@@ -16,9 +17,11 @@ impl Oblio {
     /// The window's title bar, if it has one.
     pub fn title_bar(&self, window: &AppWindow) -> Option<TitleBar> {
         let id = window.id;
-        let pressed = self.pressed.filter(|(on, _)| *on == id).map(|(_, button)| (button, true));
-        let under = self.bar.filter(|(on, _)| *on == id && self.pressed.is_none());
-        let hovered = under.and_then(|(_, button)| Some((button?, false)));
+        let lit = match (self.mouse.held, self.mouse.over) {
+            (Some(Held::Button(on, button)), _) if on == id => Some((button, true)),
+            (None, Over::Bar(on, Some(button))) if on == id => Some((button, false)),
+            _ => None,
+        };
         Some(TitleBar {
             window: id,
             place: self.bar_place(window)?,
@@ -26,13 +29,13 @@ impl Oblio {
             in_use: self.world.keyboard() == Some(id),
             maximised: window.frame().shape == Shape::Maximised,
             look: self.title_bar_settings,
-            lit: pressed.or(hovered),
+            lit,
         })
     }
 
     /// The window whose title bar is under the pointer, and the button there.
     pub fn title_bar_under_mouse(&self) -> Option<(u64, Option<Button>)> {
-        let mouse = self.mouse.to_i32_floor::<i32>();
+        let mouse = self.mouse.at.to_i32_floor::<i32>();
         let on_it = |window: &&AppWindow| self.shown(window).is_some_and(|place| place.contains(mouse.x, mouse.y));
         let window = self.visible().into_iter().find(on_it)?;
         let bar = self.bar_place(window).filter(|bar| bar.contains(mouse.x, mouse.y))?;

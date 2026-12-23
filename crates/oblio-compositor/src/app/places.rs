@@ -30,18 +30,18 @@ impl Oblio {
     /// The window under the pointer, which part of it (a surface), and where that part starts.
     pub fn under_mouse(&self) -> Option<(u64, WlSurface, Point<f64, Logical>)> {
         self.visible().into_iter().find_map(|window| {
-            let in_picture = Point::from(self.fit(window)?.in_picture(self.mouse.into()));
+            let in_picture = Point::from(self.fit(window)?.in_picture(self.mouse.at.into()));
             let at = in_picture + window.geometry().loc.to_f64();
             let surface = window.surface.wl_surface();
             let (part, start) = under_from_surface_tree(surface, at, (0, 0), WindowSurfaceType::ALL)?;
-            Some((window.id, part, self.mouse - (at - start.to_f64())))
+            Some((window.id, part, self.mouse.at - (at - start.to_f64())))
         })
     }
 
     /// The edge you'd pull by clicking now. You can grab it from just as far on both sides of the border. Only the buttons on a
     /// title bar come first.
     pub fn edge_under_mouse(&self) -> Option<(u64, Edges)> {
-        let mouse = self.mouse.to_i32_floor::<i32>();
+        let mouse = self.mouse.at.to_i32_floor::<i32>();
         let area = self.window_settings.resize_area;
         if let Some((_, Some(_))) = self.title_bar_under_mouse() {
             return None;

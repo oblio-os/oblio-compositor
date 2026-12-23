@@ -58,3 +58,29 @@ fn after_fullscreen_a_window_is_maximised_again_and_then_back_at_its_place() {
     world.maximise(3, false);
     assert_eq!((world.shape(3), world.place(3)), (Shape::Normal, place));
 }
+
+#[test]
+fn a_maximised_window_comes_loose_right_under_the_mouse() {
+    // At the far left, in the middle, and at the far right of its title bar.
+    for mouse in [(5.0, 10.0), (640.0, 10.0), (1275.0, 10.0)] {
+        let mut world = three_windows();
+        let before = world.place(3).unwrap();
+        world.maximise(3, true);
+        let spot = world.pull_loose(3, mouse).unwrap();
+        let place = world.place(3).unwrap();
+        assert_eq!((world.shape(3), place.width, place.height), (Shape::Normal, before.width, before.height));
+        assert!(place.contains(mouse.0 as i32, mouse.1 as i32), "{place:?} at {mouse:?}");
+        assert!((f64::from(place.x) + spot.0 - mouse.0).abs() <= 0.5, "{place:?} at {mouse:?}");
+        assert!(spot.1 <= mouse.1);
+    }
+}
+
+#[test]
+fn only_a_maximised_window_comes_loose() {
+    let mut world = three_windows();
+    let place = world.place(3);
+    assert_eq!((world.pull_loose(3, (5.0, 5.0)), world.place(3)), (None, place));
+    world.maximise(3, true);
+    world.fullscreen(3, true);
+    assert_eq!((world.pull_loose(3, (5.0, 5.0)), world.shape(3)), (None, Shape::Fullscreen));
+}

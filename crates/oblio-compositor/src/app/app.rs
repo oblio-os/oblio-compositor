@@ -1,23 +1,21 @@
 use std::{error::Error, process::Command, thread, time::Duration, time::Instant};
 
-use oblio_world::{Edges, World};
+use oblio_world::World;
 use smithay::{
-    input::pointer::CursorImageStatus,
     reexports::{
         calloop::EventLoop,
         wayland_server::{Display, DisplayHandle},
     },
-    utils::{Logical, Physical, Point, SERIAL_COUNTER, Size},
+    utils::{Physical, SERIAL_COUNTER, Size},
     wayland::socket::ListeningSocketSource,
 };
 
 use super::{AppWindow, wake};
 use crate::{
-    input::Drag,
+    mouse::{Cursors, Mouse},
     screen::Screen,
-    settings::{self, Settings, TitleBarSettings, WindowSettings},
+    settings::{self, CursorSettings, Settings, TitleBarSettings, WindowSettings},
     theme::{MAIN_DARK, Theme},
-    title_bar::Button,
     wayland::Wayland,
 };
 
@@ -35,20 +33,7 @@ pub struct Oblio {
     pub windows: Vec<AppWindow>,
     /// What we need to talk to apps.
     pub wayland: Wayland,
-    /// Where the pointer is.
-    pub mouse: Point<f64, Logical>,
-    /// The edge under the pointer, if you'd pull one by clicking now.
-    pub edge: Option<(u64, Edges)>,
-    /// The title bar under the pointer, and the button there.
-    pub bar: Option<(u64, Option<Button>)>,
-    /// The title bar button you're holding down.
-    pub pressed: Option<(u64, Button)>,
-    /// When and where you last pressed an empty part of a title bar.
-    pub bar_pressed: Option<(u32, Point<f64, Logical>)>,
-    /// The pointer that the app under it asked for.
-    pub app_cursor: CursorImageStatus,
-    /// The window you're dragging, if you are.
-    pub drag: Option<Drag>,
+    pub mouse: Mouse,
     /// Something looks different, so a new picture is needed.
     pub changed: bool,
     /// Our own window was closed.
@@ -68,13 +53,7 @@ impl Oblio {
             title_bar_settings: TitleBarSettings::default(),
             windows: Vec::new(),
             wayland: Wayland::new(display)?,
-            mouse: Point::default(),
-            edge: None,
-            bar: None,
-            pressed: None,
-            bar_pressed: None,
-            app_cursor: CursorImageStatus::default_named(),
-            drag: None,
+            mouse: Mouse::new(Cursors::new(CursorSettings::default())),
             changed: true,
             closed: false,
             app,
@@ -102,14 +81,18 @@ impl Oblio {
         let start = Instant::now();
         let mut drawn = Instant::now();
         while !oblio.closed {
-            // Nothing to draw: sleep until something happens. Something to draw: until it's time for the next picture.
-            let wait = oblio.changed.then(|| BETWEEN_PICTURES.saturating_sub(drawn.elapsed()));
+            // Something to draw: sleep until it's time for the next picture. Nothing to draw: until something happens, or until
+            // a cursor that moves looks different.
+            let next_look = oblio.mouse.next_look.map(|at| at.saturating_duration_since(Instant::now()));
+            let wait = if oblio.changed { Some(BETWEEN_PICTURES.saturating_sub(drawn.elapsed())) } else { next_look };
             events.dispatch(wait, &mut oblio)?;
+            oblio.changed |= oblio.mouse.next_look.is_some_and(|at| at <= Instant::now());
             display.dispatch_clients(&mut oblio)?;
 
             if oblio.changed && drawn.elapsed() >= BETWEEN_PICTURES {
                 drawn = Instant::now();
-                screen.set_cursor(&oblio.cursor());
+                let cursor = oblio.cursor();
+                screen.hide_other_cursor(&cursor);
                 for window in oblio.visible() {
                     screen.load(window.surface.wl_surface())?;
                 }
@@ -119,7 +102,7 @@ impl Oblio {
                 oblio.resize(size);
                 oblio.changed = false;
                 oblio.tell_apps_their_state();
-                screen.draw(size, &oblio.theme, &oblio.pictures())?;
+                screen.draw(size, &oblio.theme, &oblio.pictures(), &cursor)?;
                 oblio.tell_apps_drawn(start.elapsed());
             }
             display.flush_clients()?;
@@ -133,6 +116,7 @@ impl Oblio {
             windows: self.window_settings.clone(),
             title_bars: self.world.title_bars.clone(),
             title_bar: self.title_bar_settings,
+            cursor: self.mouse.cursors.settings().clone(),
         };
         match settings::read(&now) {
             Ok(new) if new == now => {}
@@ -140,6 +124,9 @@ impl Oblio {
                 self.window_settings = new.windows;
                 self.world.title_bars = new.title_bars;
                 self.title_bar_settings = new.title_bar;
+                if new.cursor != now.cursor {
+                    self.mouse.cursors = Cursors::new(new.cursor);
+                }
                 self.world_changed();
             }
             Err(error) => eprintln!("settings: {error}"),
@@ -148,8 +135,9 @@ impl Oblio {
 
     /// Start the app, connected to us and not to the desktop we run in.
     pub fn open_app(&self) {
-        let started = Command::new(&self.app).env("WAYLAND_DISPLAY", &self.socket).env_remove("DISPLAY").spawn();
-        match started {
+        let mut app = Command::new(&self.app);
+        app.env("WAYLAND_DISPLAY", &self.socket).env_remove("DISPLAY").envs(self.mouse.cursors.for_apps());
+        match app.spawn() {
             // Something has to wait for it, or it stays in the process list after it ends.
             Ok(mut app) => drop(thread::spawn(move || app.wait())),
             Err(error) => eprintln!("can't open {}: {error}", self.app),

@@ -17,7 +17,6 @@ use smithay::{
         },
         winit::{self, WinitEventLoop, WinitGraphicsBackend},
     },
-    input::pointer::CursorImageStatus,
     reexports::{
         wayland_server::protocol::wl_surface::WlSurface,
         winit::{dpi::LogicalSize, window::Window},
@@ -25,7 +24,10 @@ use smithay::{
     utils::{Logical, Physical, Point, Rectangle, Size, Transform},
 };
 
-use super::border::{Border, BorderPrograms};
+use super::{
+    border::{Border, BorderPrograms},
+    cursor::Cursor,
+};
 use crate::{
     theme::Theme,
     title_bar::{Painter, TitleBar},
@@ -37,14 +39,14 @@ pub struct Picture {
     /// Where the part that counts starts in it. Before that is only a shadow, for example.
     pub skip: Point<i32, Logical>,
     pub fit: Fit,
-    pub border: Option<Border>,
+    pub border: Border,
     pub bar: Option<TitleBar>,
 }
 
 /// A picture in its place, ready to be drawn.
 struct Ready<'a> {
     parts: Vec<RescaleRenderElement<WaylandSurfaceRenderElement<GlesRenderer>>>,
-    border: Option<&'a Border>,
+    border: &'a Border,
     bar: Option<MemoryRenderBufferRenderElement<GlesRenderer>>,
 }
 
@@ -81,13 +83,13 @@ impl Screen {
         self.window.window_size()
     }
 
-    /// The desktop we run in draws the pointer for us, unless an app drew its own.
-    pub fn set_cursor(&self, cursor: &CursorImageStatus) {
+    /// We draw the cursor ourselves, so the desktop we run in must hide its own. Unless we have none.
+    pub fn hide_other_cursor(&self, cursor: &Cursor) {
         let window = self.window.window();
-        if let CursorImageStatus::Named(icon) = cursor {
+        if let Cursor::NoTheme(icon) = cursor {
             window.set_cursor(*icon);
         }
-        window.set_cursor_visible(matches!(cursor, CursorImageStatus::Named(_)));
+        window.set_cursor_visible(matches!(cursor, Cursor::NoTheme(_)));
     }
 
     /// Give the graphics card what an app drew. That's the slow part of drawing, and it doesn't depend on the screen's size.
@@ -95,23 +97,23 @@ impl Screen {
         import_surface_tree(self.window.renderer(), surface)
     }
 
-    /// Draw the background, then everything on it. What is in front goes first in the list.
+    /// Draw the background, then the windows, and the cursor on top. The window in front goes first in the list.
     pub fn draw(
         &mut self,
         size: Size<i32, Physical>,
         theme: &Theme,
         pictures: &[Picture],
+        cursor: &Cursor,
     ) -> Result<(), Box<dyn Error>> {
         let ready = self.prepare(theme, pictures)?;
+        let cursor = cursor.prepare(self.window.renderer())?;
         {
             let (renderer, mut canvas) = self.window.bind()?;
             let mut frame = renderer.render(&mut canvas, size, Transform::Flipped180)?;
             frame.clear(theme.background, &[Rectangle::from_size(size)])?;
             for Ready { parts, border, bar } in ready.iter().rev() {
-                if let Some(border) = border {
-                    self.borders.draw(&mut frame, border, size)?;
-                    self.borders.cut(&mut frame, border, size);
-                }
+                self.borders.draw(&mut frame, border, size)?;
+                self.borders.cut(&mut frame, border, size);
                 for part in parts.iter().rev() {
                     draw_part(&mut frame, part)?;
                 }
@@ -120,6 +122,7 @@ impl Screen {
                 }
                 self.borders.stop_cutting(&mut frame);
             }
+            cursor.draw(&mut frame)?;
             let _ = frame.finish()?;
         }
         self.window.submit(None)?;
@@ -143,7 +146,7 @@ impl Screen {
                 MemoryRenderBufferRenderElement::from_buffer(renderer, corner, &picture, None, None, None, kind)
             });
             let parts = parts.into_iter().map(stretched).collect();
-            ready.push(Ready { parts, border: border.as_ref(), bar: bar.transpose()? });
+            ready.push(Ready { parts, border, bar: bar.transpose()? });
         }
         let windows: Vec<u64> = pictures.iter().filter_map(|picture| Some(picture.bar.as_ref()?.window)).collect();
         self.painter.keep_only(&windows);
@@ -162,7 +165,10 @@ impl Screen {
 
 /// Draw one picture as if every pixel may be see-through. Where the app says it isn't, the graphics card would take a shortcut,
 /// and that would leave black corners.
-fn draw_part(frame: &mut GlesFrame<'_, '_>, part: &impl RenderElement<GlesRenderer>) -> Result<(), GlesError> {
+pub(super) fn draw_part(
+    frame: &mut GlesFrame<'_, '_>,
+    part: &impl RenderElement<GlesRenderer>,
+) -> Result<(), GlesError> {
     let place = part.geometry(1.0.into());
     part.draw(frame, part.src(), place, &[Rectangle::from_size(place.size)], &[])
 }

@@ -30,6 +30,7 @@ impl XdgShellHandler for Oblio {
         if let Some(at) = self.windows.iter().position(|open| open.surface == window) {
             let gone = self.windows.remove(at);
             self.world.close(gone.id);
+            self.mouse.held = self.mouse.held.filter(|held| held.window() != gone.id);
             self.world_changed();
         }
     }
@@ -37,7 +38,7 @@ impl XdgShellHandler for Oblio {
     /// The app says you're dragging its title bar.
     fn move_request(&mut self, window: ToplevelSurface, _seat: WlSeat, serial: Serial) {
         if let Some(id) = self.held(&window, serial) {
-            self.start_move(id);
+            self.move_for_app(id, serial);
         }
     }
 
@@ -51,7 +52,7 @@ impl XdgShellHandler for Oblio {
             bottom: matches!(edge, Bottom | BottomLeft | BottomRight),
         };
         if let Some(id) = self.held(&window, serial) {
-            self.start_resize(id, edges);
+            self.resize_for_app(id, edges, serial);
         }
     }
 

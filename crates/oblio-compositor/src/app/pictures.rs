@@ -1,16 +1,15 @@
 use std::time::Duration;
 
-use smithay::desktop::utils::send_frames_surface_tree;
+use smithay::{desktop::utils::send_frames_surface_tree, input::pointer::CursorImageStatus};
 
 use super::{AppWindow, Oblio};
 use crate::screen::{Border, Picture};
 
 // What there is to draw.
 impl Oblio {
-    /// The one in front first: the pointer, if we draw it, and then the windows.
+    /// The windows, the one in front first.
     pub fn pictures(&self) -> Vec<Picture> {
-        let windows = self.visible().into_iter().filter_map(|window| self.picture(window));
-        self.cursor_picture().into_iter().chain(windows).collect()
+        self.visible().into_iter().filter_map(|window| self.picture(window)).collect()
     }
 
     /// Until the app has drawn something, there's nothing to put a border around.
@@ -29,7 +28,7 @@ impl Oblio {
             surface: window.surface.wl_surface().clone(),
             skip: window.geometry().loc,
             fit: self.fit(window)?,
-            border: Some(border),
+            border,
             bar: self.title_bar(window),
         })
     }
@@ -38,7 +37,8 @@ impl Oblio {
     pub fn tell_apps_drawn(&self, time: Duration) {
         let output = &self.wayland.output;
         let windows = self.visible().into_iter().map(|window| window.surface.wl_surface().clone());
-        for surface in self.cursor_picture().map(|cursor| cursor.surface).into_iter().chain(windows) {
+        let cursor = if let CursorImageStatus::Surface(surface) = self.cursor_status() { Some(surface) } else { None };
+        for surface in windows.chain(cursor) {
             send_frames_surface_tree(&surface, output, time, None, |_, _| Some(output.clone()));
         }
     }

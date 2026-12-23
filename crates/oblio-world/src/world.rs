@@ -109,6 +109,20 @@ impl World {
         }
     }
 
+    /// Pull a maximised window loose with the mouse: it gets its own size back, right under the mouse. Returns where on the window
+    /// you hold it now. That's the same part of it as before, so a title bar stays in your hand.
+    pub fn pull_loose(&mut self, id: u64, mouse: (f64, f64)) -> Option<(f64, f64)> {
+        if self.shape(id) != Shape::Maximised {
+            return None;
+        }
+        let (screen, window) = (self.screen, self.window_mut(id)?);
+        let spot = |mouse: f64, size: i32, screen: i32| mouse * f64::from(size) / f64::from(screen.max(1));
+        let (x, y) = (spot(mouse.0, window.place.width, screen.0), spot(mouse.1, window.place.height, screen.1));
+        window.maximised = false;
+        self.move_window(id, (mouse.0 - x).round() as i32, (mouse.1 - y).round() as i32);
+        Some((x, y))
+    }
+
     pub fn fullscreen(&mut self, id: u64, on: bool) {
         if let Some(window) = self.window_mut(id) {
             window.fullscreen = on;

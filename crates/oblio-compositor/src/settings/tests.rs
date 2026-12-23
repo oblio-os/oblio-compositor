@@ -51,3 +51,12 @@ fn an_older_file_gets_the_new_settings_and_keeps_what_you_wrote() {
     assert_eq!((with_missing_settings(&new).unwrap(), with_missing_settings(DEFAULT).unwrap()), (None, None));
     assert_eq!(settings(&with_missing_settings("").unwrap().unwrap()), Settings::default());
 }
+
+#[test]
+fn an_older_file_gets_the_cursor_settings_at_the_end() {
+    let old = "[windows]\nborder_width = 4 # thick!\n\n# my apps\n[title_bars.apps]\nfoot = true\n";
+    let new = with_missing_settings(old).unwrap().unwrap();
+    let cursor = DEFAULT.split_once("\n[cursor]").unwrap().1;
+    assert!(new.contains("foot = true\n") && new.ends_with(&format!("\n\n[cursor]{cursor}")), "{new}");
+    assert_eq!(with_missing_settings(&new).unwrap(), None);
+}

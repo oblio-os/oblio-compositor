@@ -26,7 +26,7 @@ impl SeatHandler for Oblio {
 
     /// The app under the pointer wants it to look like this.
     fn cursor_image(&mut self, _seat: &Seat<Self>, image: CursorImageStatus) {
-        self.app_cursor = image;
+        self.mouse.app_cursor = image;
         self.changed = true;
     }
 }
