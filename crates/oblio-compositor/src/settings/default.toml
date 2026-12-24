@@ -23,7 +23,7 @@ terminal = "org.kde.konsole"
 # Alt+E:
 files = "org.kde.dolphin"
 # Alt+W:
-browser = "zen"
+browser = "firefox-esr"
 
 [windows]
 # How thick the border is, in pixels: 0 to 6.

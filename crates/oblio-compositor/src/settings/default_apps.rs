@@ -26,6 +26,6 @@ impl DefaultApps {
 
 impl Default for DefaultApps {
     fn default() -> Self {
-        Self { terminal: "org.kde.konsole".into(), files: "org.kde.dolphin".into(), browser: "zen".into() }
+        Self { terminal: "org.kde.konsole".into(), files: "org.kde.dolphin".into(), browser: "firefox-esr".into() }
     }
 }
