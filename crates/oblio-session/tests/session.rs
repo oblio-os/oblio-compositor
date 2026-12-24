@@ -59,3 +59,22 @@ fn a_broken_shell_leaves_the_compositor_alone() {
     assert_eq!(fs::read_to_string(folder.join("shell.count")).unwrap().len(), 5);
     assert_eq!(fs::read_to_string(folder.join("compositor.count")).unwrap().len(), 1);
 }
+
+#[test]
+fn after_a_broken_update_the_compositor_that_worked_comes_back() {
+    let folder = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("update");
+    let _ = fs::remove_dir_all(&folder);
+    fs::create_dir_all(&folder).unwrap();
+    let session = PathBuf::from(env!("CARGO_BIN_EXE_oblio-session"));
+    fs::copy(session.with_file_name("examples").join("works-once"), folder.join("compositor")).unwrap();
+    fs::copy("/bin/false", folder.join("newer")).unwrap();
+    let output = Command::new(session)
+        .arg(folder.join("compositor"))
+        .env("XDG_RUNTIME_DIR", &folder)
+        .current_dir(&folder)
+        .output()
+        .unwrap();
+    let said = String::from_utf8(output.stderr).unwrap();
+    assert!(output.status.success(), "{said}");
+    assert_eq!(said.matches("stopped").count(), 6, "{said}");
+}

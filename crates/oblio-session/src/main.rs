@@ -5,6 +5,8 @@
 //! Apps talk to the compositor through a socket. This program holds it, so it's never gone: apps that can reconnect wait at the
 //! door until there's a compositor again. For now those are apps made with Qt 6.
 //!
+//! When a new compositor doesn't work, the last one that did comes back.
+//!
 //! It does nothing else, so there's no reason for it to stop itself.
 
 mod keep;
@@ -14,7 +16,7 @@ use std::{
     error::Error,
     ffi::{OsStr, OsString},
     os::fd::AsRawFd,
-    process::{Command, ExitCode},
+    process::ExitCode,
     thread,
 };
 
@@ -49,21 +51,17 @@ fn run(compositor: &OsStr, shell: Option<OsString>) -> Result<(), Box<dyn Error>
         let name = name.clone();
         // It ends together with us.
         thread::spawn(move || {
-            let shell = || {
-                let mut command = Command::new(&shell);
+            let kept = keep(shell.as_ref(), |command| {
                 command.env("WAYLAND_DISPLAY", &name).env_remove("DISPLAY");
-                command
-            };
-            if let Err(error) = keep(shell) {
+            });
+            if let Err(error) = kept {
                 eprintln!("oblio-session: {error}. You can go on without it.");
             }
         });
     }
-    keep(|| {
-        let mut command = Command::new(compositor);
+    keep(compositor.as_ref(), |command| {
         command.arg("--socket").arg(&name).arg(door.as_raw_fd().to_string());
         // Everything you open gets this from the compositor.
         command.env("QT_WAYLAND_RECONNECT", "1");
-        command
     })
 }

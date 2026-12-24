@@ -7,7 +7,7 @@ license = "GPL-3.0-or-later"
 [dependencies]
 cosmic-text = "0.19"
 oblio-world = { path = "../oblio-world" }
-rustix = { version = "1", features = ["fs"] }
+rustix = { version = "1", features = ["fs", "thread"] }
 shlex = "2"
 smithay = { version = "0.7.1", default-features = false, features = [
     "backend_drm", "backend_gbm", "backend_libinput", "backend_session_libseat", "backend_udev", "backend_winit", "desktop",

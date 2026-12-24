@@ -1,29 +1,65 @@
-use std::{error::Error, os::unix::process::CommandExt, process::Command, time::Instant};
+use std::{
+    error::Error,
+    fs::File,
+    io,
+    os::{fd::AsRawFd, unix::process::CommandExt},
+    path::Path,
+    process::{Command, ExitStatus},
+    thread,
+    time::{Duration, Instant},
+};
 
 use rustix::process::{Signal, set_parent_process_death_signal};
 
-use crate::patience::Patience;
+use crate::patience::{Patience, Try};
 
-/// Start this program, and start it again whenever it stops, until it ends well. What to start is asked every time, so a newer
-/// version of the program is picked up.
-pub fn keep(program: impl Fn() -> Command) -> Result<(), Box<dyn Error>> {
+/// What it needs may be free again a moment later, like the screen.
+const PAUSE: Duration = Duration::from_millis(200);
+
+/// Start the program that's in this place, and start it again whenever it stops, until it ends well. An update can put a newer one
+/// there. If that one doesn't work, the last one that did comes back.
+pub fn keep(place: &Path, prepare: impl Fn(&mut Command)) -> Result<(), Box<dyn Error>> {
+    let name = place.display();
     let mut patience = Patience::default();
+    // Open, so it's still there for us when an update has replaced it.
+    let mut worked: Option<File> = None;
     loop {
-        let mut command = program();
-        let name = command.get_program().display().to_string();
-        // SAFETY: only tells the system something, which is fine between fork and exec.
-        unsafe {
-            // Without us, it would have nobody to start it again.
-            command.pre_exec(|| Ok(set_parent_process_death_signal(Some(Signal::TERM))?));
-        }
         let start = Instant::now();
-        let end = command.spawn().and_then(|mut running| running.wait()).map_err(|error| format!("{name}: {error}"))?;
-        if end.success() {
-            return Ok(());
+        let (file, end) = match patience.next(worked.is_some()) {
+            Some(Try::Newest) => match File::open(place) {
+                Ok(file) => (Some(file), run(Command::new(place), &prepare)),
+                Err(error) => (None, Err(error)),
+            },
+            Some(Try::LastThatWorked) => {
+                eprintln!("oblio-session: going back to the {name} that worked");
+                let last = worked.take();
+                let path = format!("/proc/self/fd/{}", last.as_ref().map_or(-1, AsRawFd::as_raw_fd));
+                let mut command = Command::new(path);
+                command.arg0(place);
+                (last, run(command, &prepare))
+            }
+            None => return Err(format!("{name} keeps stopping right after it starts").into()),
+        };
+        match end {
+            Ok(end) if end.success() => return Ok(()),
+            Ok(end) => eprintln!("oblio-session: {name} stopped ({end})"),
+            Err(error) => eprintln!("oblio-session: {name}: {error}"),
         }
-        eprintln!("oblio-session: {name} stopped ({end})");
-        if !patience.is_left_after(start.elapsed()) {
-            return Err(format!("{name} keeps stopping right after it starts").into());
+        if patience.stopped_after(start.elapsed()) {
+            worked = file;
+        } else {
+            thread::sleep(PAUSE);
         }
     }
+}
+
+/// Until it stops.
+fn run(mut command: Command, prepare: impl Fn(&mut Command)) -> io::Result<ExitStatus> {
+    prepare(&mut command);
+    // SAFETY: only tells the system something, which is fine between fork and exec.
+    unsafe {
+        // Without us, it would have nobody to start it again.
+        command.pre_exec(|| Ok(set_parent_process_death_signal(Some(Signal::TERM))?));
+    }
+    command.spawn()?.wait()
 }

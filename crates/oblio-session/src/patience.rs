@@ -4,6 +4,13 @@ use std::time::Duration;
 const WORKED: Duration = Duration::from_secs(5);
 const TRIES: u32 = 5;
 
+/// Which one to start.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Try {
+    Newest,
+    LastThatWorked,
+}
+
 /// How often a program may stop right after it started. Without an end to it, a broken one would start forever.
 #[derive(Default)]
 pub struct Patience {
@@ -11,10 +18,20 @@ pub struct Patience {
 }
 
 impl Patience {
-    /// It stopped after this long. Do we try again?
-    pub fn is_left_after(&mut self, ran: Duration) -> bool {
-        self.failed = if ran >= WORKED { 0 } else { self.failed + 1 };
-        self.failed < TRIES
+    /// `None` when there's nothing left to try.
+    pub fn next(&self, one_worked: bool) -> Option<Try> {
+        match self.failed {
+            0..TRIES => Some(Try::Newest),
+            TRIES if one_worked => Some(Try::LastThatWorked),
+            _ => None,
+        }
+    }
+
+    /// It stopped after this long. Did it work?
+    pub fn stopped_after(&mut self, ran: Duration) -> bool {
+        let worked = ran >= WORKED;
+        self.failed = if worked { 0 } else { self.failed + 1 };
+        worked
     }
 }
 
@@ -24,17 +41,31 @@ mod tests {
 
     const SHORT: Duration = Duration::from_millis(10);
 
+    fn failed(times: u32) -> Patience {
+        let mut patience = Patience::default();
+        for _ in 0..times {
+            assert!(!patience.stopped_after(SHORT));
+        }
+        patience
+    }
+
     #[test]
     fn a_program_that_never_works_is_given_up() {
-        let mut patience = Patience::default();
-        assert_eq!([(); 5].map(|()| patience.is_left_after(SHORT)), [true, true, true, true, false]);
+        assert_eq!(failed(4).next(false), Some(Try::Newest));
+        assert_eq!(failed(5).next(false), None);
+    }
+
+    #[test]
+    fn after_a_broken_one_the_last_that_worked_gets_its_turn() {
+        assert_eq!(failed(4).next(true), Some(Try::Newest));
+        assert_eq!(failed(5).next(true), Some(Try::LastThatWorked));
+        assert_eq!(failed(6).next(true), None);
     }
 
     #[test]
     fn one_that_worked_may_always_start_again() {
-        let mut patience = Patience::default();
-        for _ in 0..100 {
-            assert!(patience.is_left_after(SHORT) && patience.is_left_after(SHORT) && patience.is_left_after(WORKED));
-        }
+        let mut patience = failed(5);
+        assert!(patience.stopped_after(WORKED));
+        assert_eq!(patience.next(true), Some(Try::Newest));
     }
 }

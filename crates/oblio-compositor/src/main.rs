@@ -32,6 +32,9 @@ mod window;
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
+    // The system names us after the file we came from, and an older one of us, that `oblio-session` went back to, has none. This is
+    // how `oblio-desktop` finds us.
+    let _ = rustix::thread::set_name(c"oblio-compositor");
     let ended = app::Door::from_arguments(std::env::args_os().skip(1)).and_then(app::Oblio::run);
     match ended {
         Ok(()) => ExitCode::SUCCESS,
