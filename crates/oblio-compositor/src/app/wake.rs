@@ -1,19 +1,21 @@
-use std::{error::Error, os::fd::AsFd, sync::Arc};
+use std::{
+    error::Error,
+    io::ErrorKind,
+    os::{fd::AsFd, unix::net::UnixListener},
+    sync::Arc,
+};
 
-use smithay::{
-    backend::winit::{WinitEvent, WinitEventLoop},
-    reexports::{
-        calloop::{
-            Interest, LoopHandle, Mode, PostAction,
-            generic::{Generic, NoIoDrop},
-        },
-        wayland_server::Display,
+use smithay::reexports::{
+    calloop::{
+        Interest, LoopHandle, Mode, PostAction,
+        generic::{Generic, NoIoDrop},
     },
-    wayland::socket::ListeningSocketSource,
+    wayland_server::Display,
 };
 
 use super::Oblio;
 use crate::{
+    host::{Listener, News as HostNews},
     settings::{self, News},
     wayland::ClientState,
 };
@@ -21,27 +23,33 @@ use crate::{
 /// The things that wake us up. Until one of them happens, we sleep.
 pub fn up_for(
     on: &LoopHandle<'static, Oblio>,
-    person: WinitEventLoop,
-    door: ListeningSocketSource,
+    outside: Listener,
+    door: UnixListener,
     display: &Display<Oblio>,
 ) -> Result<(), Box<dyn Error>> {
-    // 1. The person did something.
-    on.insert_source(person, |event, _, oblio| match event {
-        WinitEvent::Input(event) => oblio.input(event),
-        // The next picture asks for the size itself.
-        WinitEvent::Resized { .. } | WinitEvent::Redraw => oblio.changed = true,
-        WinitEvent::CloseRequested => oblio.closed = true,
-        WinitEvent::Focus(false) => oblio.let_go_of_keys(),
-        WinitEvent::Focus(true) => {}
-    })
-    .map_err(|failed| failed.error)?;
+    // 1. The person did something, or something happened to the screen.
+    outside.listen(on, |oblio, news| match news {
+        HostNews::InWindow(event) => oblio.input(event),
+        HostNews::OnComputer(event) => oblio.input(event),
+        HostNews::KeyboardGone => oblio.let_go_of_keys(),
+        HostNews::DrawAgain => oblio.changed = true,
+        HostNews::Closed => oblio.closed = true,
+    })?;
 
     // 2. A new app knocks on the door.
     let mut apps = display.handle();
-    on.insert_source(door, move |app, _, _| {
-        if let Err(error) = apps.insert_client(app, Arc::new(ClientState::default())) {
-            eprintln!("an app couldn't connect: {error}");
+    on.insert_source(Generic::new(door, Interest::READ, Mode::Level), move |_, door, _| {
+        match door.accept() {
+            Ok((app, _)) => {
+                if let Err(error) = apps.insert_client(app, Arc::new(ClientState::default())) {
+                    eprintln!("an app couldn't connect: {error}");
+                }
+            }
+            // It left again before we could open.
+            Err(error) if error.kind() == ErrorKind::WouldBlock => {}
+            Err(error) => eprintln!("an app couldn't connect: {error}"),
         }
+        Ok(PostAction::Continue)
     })
     .map_err(|failed| failed.error)?;
 

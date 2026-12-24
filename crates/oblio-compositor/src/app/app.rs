@@ -1,4 +1,7 @@
-use std::{error::Error, process::Command, time::Duration, time::Instant};
+use std::{
+    error::Error,
+    time::{Duration, Instant},
+};
 
 use oblio_world::World;
 use smithay::{
@@ -7,11 +10,11 @@ use smithay::{
         wayland_server::{Display, DisplayHandle},
     },
     utils::{Physical, SERIAL_COUNTER, Size},
-    wayland::socket::ListeningSocketSource,
 };
 
-use super::wake;
+use super::{Door, wake};
 use crate::{
+    host::{Host, Terminals},
     input::DirectionGuide,
     layer::{Layer, Layers},
     mouse::{Cursors, Mouse},
@@ -40,6 +43,7 @@ pub struct Oblio {
     /// Where the arrows would take you.
     pub direction_guide: DirectionGuide,
     pub layers: Layers,
+    pub terminals: Terminals,
     /// Something looks different, so a new picture is needed.
     pub changed: bool,
     /// When the person last did something, in milliseconds. Apps get it with everything the mouse and the keyboard do.
@@ -51,7 +55,7 @@ pub struct Oblio {
 }
 
 impl Oblio {
-    fn new(display: &DisplayHandle, socket: String) -> Result<Self, Box<dyn Error>> {
+    fn new(display: &DisplayHandle, socket: String, terminals: Terminals) -> Result<Self, Box<dyn Error>> {
         Ok(Self {
             world: World::new(),
             settings: Settings::default(),
@@ -62,6 +66,7 @@ impl Oblio {
             popups: Popups::default(),
             direction_guide: DirectionGuide::default(),
             layers: Layers::default(),
+            terminals,
             changed: true,
             time: 0,
             closed: false,
@@ -69,15 +74,13 @@ impl Oblio {
         })
     }
 
-    /// `first` is started as soon as we're there.
-    pub fn run(first: Option<Command>) -> Result<(), Box<dyn Error>> {
-        let (mut screen, person) = Screen::open()?;
+    pub fn run(door: Door) -> Result<(), Box<dyn Error>> {
+        let (host, outside, terminals) = Host::open()?;
+        let mut screen = Screen::new(host)?;
         let mut display: Display<Self> = Display::new()?;
-        let door = ListeningSocketSource::new_auto()?;
-        let socket = door.socket_name().to_str().ok_or("the socket has no name")?.to_owned();
 
-        let mut oblio = Self::new(&display.handle(), socket)?;
-        oblio.resize(screen.size());
+        let mut oblio = Self::new(&display.handle(), door.name, terminals)?;
+        oblio.resize(screen.size(), screen.refresh());
         // Until it moves, the mouse is in the middle.
         let (x, y) = oblio.world.screen().middle();
         oblio.mouse.at = (f64::from(x), f64::from(y)).into();
@@ -85,12 +88,9 @@ impl Oblio {
             eprintln!("settings: {error}");
         }
         oblio.read_settings();
-        if let Some(first) = first {
-            oblio.start(first)?;
-        }
 
         let mut events: EventLoop<Self> = EventLoop::try_new()?;
-        wake::up_for(&events.handle(), person, door, &display)?;
+        wake::up_for(&events.handle(), outside, door.socket, &display)?;
 
         let start = Instant::now();
         let mut drawn = Instant::now();
@@ -102,12 +102,17 @@ impl Oblio {
                 .flatten()
                 .min();
             let until_then = next_look.map(|at| at.saturating_duration_since(Instant::now()));
-            let wait = if oblio.changed { Some(BETWEEN_PICTURES.saturating_sub(drawn.elapsed())) } else { until_then };
+            let wait = match (screen.is_ready(), oblio.changed) {
+                // We hear it when it is. Until then there's no use for a new picture.
+                (false, _) => None,
+                (true, true) => Some(BETWEEN_PICTURES.saturating_sub(drawn.elapsed())),
+                (true, false) => until_then,
+            };
             events.dispatch(wait, &mut oblio)?;
             oblio.changed |= next_look.is_some_and(|at| at <= Instant::now());
             display.dispatch_clients(&mut oblio)?;
 
-            if oblio.changed && drawn.elapsed() >= BETWEEN_PICTURES {
+            if oblio.changed && screen.is_ready() && drawn.elapsed() >= BETWEEN_PICTURES {
                 drawn = Instant::now();
                 oblio.change_tiles();
                 oblio.show_guide_in_time();
@@ -122,7 +127,7 @@ impl Oblio {
                 // The size can change any moment, so the slow work is done before we ask. Everything from here on uses this one:
                 // what we tell the apps, where things go, and what we draw on.
                 let size = screen.size();
-                oblio.resize(size);
+                oblio.resize(size, screen.refresh());
                 oblio.changed = false;
                 oblio.tell_apps_their_state();
                 oblio.tell_layers_their_size();
@@ -153,9 +158,9 @@ impl Oblio {
     }
 
     /// The screen has this size now. The world is the one that remembers it.
-    fn resize(&mut self, size: Size<i32, Physical>) {
+    fn resize(&mut self, size: Size<i32, Physical>, refresh: i32) {
         self.arrange(size.into());
-        self.wayland.tell_screen_size(size);
+        self.wayland.tell_screen(size, refresh);
     }
 
     /// The world changed: give the keyboard and the pointer to the windows that should have them now. Everything that changes the

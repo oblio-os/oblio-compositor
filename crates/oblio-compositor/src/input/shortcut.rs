@@ -27,9 +27,18 @@ pub enum Shortcut {
     TitleBar,
     AllTitleBars,
     GoTo(DesktopNumber),
+    /// One of the computer's text terminals.
+    Terminal(i32),
 }
 
 impl Shortcut {
+    /// Ctrl+Alt+F1 to F12, on every keyboard. They always work, whatever our own key is.
+    pub fn for_terminal(key: Keysym) -> Option<Self> {
+        let first = Keysym::XF86_Switch_VT_1.raw();
+        let number = key.raw().checked_sub(first).filter(|past| *past < 12)? + 1;
+        Some(Self::Terminal(number as i32))
+    }
+
     pub fn from_key(key: Keysym, shift: bool) -> Option<Self> {
         let side = match key {
             Keysym::Left => Some(Side::Left),
@@ -74,6 +83,7 @@ impl Oblio {
             (Shortcut::Mode, _) => self.world.switch_mode(),
             (Shortcut::AllTitleBars, _) => self.switch_all_title_bars(),
             (Shortcut::GoTo(desktop), _) => self.world.go_to(desktop),
+            (Shortcut::Terminal(number), _) => self.terminals.go_to(number),
             (Shortcut::TitleBar, _) => self.switch_title_bar(),
             (Shortcut::Close, Some(id)) => self.ask_to_close(id),
             (Shortcut::Minimise, Some(id)) => self.world.minimise(id),
@@ -111,6 +121,13 @@ mod tests {
         assert_eq!(both(Keysym::b), [Some(Shortcut::TitleBar), Some(Shortcut::AllTitleBars)]);
         assert_eq!(both(Keysym::_9), [Some(Shortcut::GoTo(DesktopNumber(9))); 2]);
         assert_eq!(both(Keysym::Return), [Some(Shortcut::Open(DefaultApp::Terminal)); 2]);
+    }
+
+    #[test]
+    fn terminals_are_on_the_function_keys() {
+        assert_eq!(Shortcut::for_terminal(Keysym::XF86_Switch_VT_2), Some(Shortcut::Terminal(2)));
+        assert_eq!(Shortcut::for_terminal(Keysym::XF86_Switch_VT_12), Some(Shortcut::Terminal(12)));
+        assert_eq!([Keysym::F2, Keysym::a, Keysym::XF86_Ungrab].map(Shortcut::for_terminal), [None; 3]);
     }
 
     #[test]

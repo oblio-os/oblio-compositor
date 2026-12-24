@@ -1,0 +1,12 @@
+[package]
+name = "oblio-session"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+
+[dependencies]
+rustix = { version = "1", features = ["process"] }
+wayland-server = "0.31"
+
+[lints]
+workspace = true

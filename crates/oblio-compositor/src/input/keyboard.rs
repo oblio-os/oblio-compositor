@@ -20,7 +20,11 @@ impl Oblio {
         let keyboard = self.wayland.keyboard.clone();
 
         let shortcut = keyboard.input(self, event.key_code(), state, serial, self.time, |_, held, key| {
-            let ours = state == KeyState::Pressed && our_key(held);
+            let pressed = state == KeyState::Pressed;
+            if let Some(terminal) = Shortcut::for_terminal(key.modified_sym()).filter(|_| pressed) {
+                return FilterResult::Intercept(terminal);
+            }
+            let ours = pressed && our_key(held);
             // First what's on the key itself: Caps Lock changes nothing then, and it works with other alphabets. On some keyboards
             // you need Shift for a number.
             let keys = [key.raw_latin_sym_or_raw_current_sym(), Some(key.modified_sym())].into_iter().flatten();

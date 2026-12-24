@@ -2,11 +2,13 @@
 //! mouse, and what a surface belongs to.
 
 mod app;
+mod door;
 mod owner;
 mod pictures;
 mod under;
 mod wake;
 
 pub use app::Oblio;
+pub use door::Door;
 pub use owner::Owner;
 pub use under::Under;

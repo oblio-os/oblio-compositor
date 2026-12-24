@@ -1,11 +1,12 @@
 use std::{fs, path::Path};
 
 /// What each of these folders may know of the others. The world needs no check: it's a crate that depends on nothing.
-const MAY_KNOW: [(&str, &[&str]); 4] = [
+const MAY_KNOW: [(&str, &[&str]); 5] = [
     ("theme", &[]),
     ("settings", &["theme"]),
     ("title_bar", &["theme", "settings"]),
-    ("screen", &["theme", "settings", "title_bar"]),
+    ("host", &[]),
+    ("screen", &["theme", "settings", "title_bar", "host"]),
 ];
 
 /// The other folders that this code uses: `crate::theme::Theme`, or a few together in `crate::{...}`.

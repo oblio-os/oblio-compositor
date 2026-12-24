@@ -1,16 +1,28 @@
 use smithay::{
-    backend::input::{AbsolutePositionEvent, Axis, InputBackend, PointerAxisEvent},
+    backend::input::{AbsolutePositionEvent, Axis, InputBackend, PointerAxisEvent, PointerMotionEvent},
     input::pointer::{AxisFrame, CursorImageStatus, MotionEvent},
-    utils::SERIAL_COUNTER,
+    utils::{Logical, Point, SERIAL_COUNTER},
 };
 
 use super::{Held, Over};
 use crate::app::{Oblio, Under};
 
 impl Oblio {
-    pub fn moved<I: InputBackend>(&mut self, event: I::PointerMotionAbsoluteEvent) {
+    /// A mouse only knows how far it went. It stops at the edge of the screen.
+    pub fn moved_by<I: InputBackend>(&mut self, event: I::PointerMotionEvent) {
+        let (screen, to) = (self.world.screen(), self.mouse.at + event.delta());
+        let within = |at: f64, length: i32| at.clamp(0.0, f64::from((length - 1).max(0)));
+        self.moved((within(to.x, screen.width), within(to.y, screen.height)).into());
+    }
+
+    /// A window knows where the mouse is, and so does a drawing tablet.
+    pub fn moved_to<I: InputBackend>(&mut self, event: I::PointerMotionAbsoluteEvent) {
         let screen = self.world.screen();
-        self.mouse.at = event.position_transformed((screen.width, screen.height).into());
+        self.moved(event.position_transformed((screen.width, screen.height).into()));
+    }
+
+    fn moved(&mut self, to: Point<f64, Logical>) {
+        self.mouse.at = to;
         self.changed |= self.cursor_status() != CursorImageStatus::Hidden;
         self.tell_pointer();
     }

@@ -1,4 +1,4 @@
-// How much of this pixel is inside a box with round corners, from 0 to 1. The box: left, bottom, width, height.
+// How much of this pixel is inside a box with round corners, from 0 to 1. The box: left, first row, width, height.
 float inside(vec4 box, float radius) {
     vec2 middle = box.zw / 2.0;
     vec2 away = abs(gl_FragCoord.xy - box.xy - middle) - middle + radius;

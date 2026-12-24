@@ -27,8 +27,8 @@ pub(super) fn new(display: &DisplayHandle) -> Output {
 
 impl Wayland {
     /// Apps only hear of it when it's a new size.
-    pub fn tell_screen_size(&self, size: Size<i32, Physical>) {
-        let mode = Mode { size, refresh: 60_000 };
+    pub fn tell_screen(&self, size: Size<i32, Physical>, refresh: i32) {
+        let mode = Mode { size, refresh };
         let old = self.output.current_mode();
         if old != Some(mode) {
             self.output.change_current_state(Some(mode), None, None, Some((0, 0).into()));

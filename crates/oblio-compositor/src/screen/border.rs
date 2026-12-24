@@ -6,7 +6,7 @@ use smithay::{
             GlesError, GlesFrame, GlesPixelProgram, GlesRenderer, GlesTexProgram, Uniform, UniformName, UniformType,
         },
     },
-    utils::{Physical, Rectangle, Size},
+    utils::{Physical, Rectangle, Size, Transform},
 };
 
 /// The border around a window: everything between these two places.
@@ -45,6 +45,7 @@ impl BorderPrograms {
         frame: &mut GlesFrame<'_, '_>,
         border: &Border,
         screen: Size<i32, Physical>,
+        turned: Transform,
     ) -> Result<(), GlesError> {
         let Place { x, y, width, height } = border.outer;
         if border.inner == border.outer || width <= 0 || height <= 0 {
@@ -57,8 +58,8 @@ impl BorderPrograms {
         let size = (width, height).into();
         let about = [
             Uniform::new("color", (color.r(), color.g(), color.b(), color.a())),
-            Uniform::new("outer", from_below(border.outer, screen)),
-            Uniform::new("inner", from_below(border.inner, screen)),
+            Uniform::new("outer", on_canvas(border.outer, screen, turned)),
+            Uniform::new("inner", on_canvas(border.inner, screen, turned)),
             Uniform::new("outer_radius", outer_radius),
             Uniform::new("inner_radius", radius),
         ];
@@ -66,8 +67,8 @@ impl BorderPrograms {
     }
 
     /// From now on, everything drawn is cut to the inside of this border, until `stop_cutting`.
-    pub fn cut(&self, frame: &mut GlesFrame<'_, '_>, border: &Border, screen: Size<i32, Physical>) {
-        let window = Uniform::new("window", from_below(border.inner, screen));
+    pub fn cut(&self, frame: &mut GlesFrame<'_, '_>, border: &Border, screen: Size<i32, Physical>, turned: Transform) {
+        let window = Uniform::new("window", on_canvas(border.inner, screen, turned));
         let radius = Uniform::new("radius", border.inner_radius());
         frame.override_default_tex_program(self.picture.clone(), vec![window, radius]);
     }
@@ -84,8 +85,8 @@ impl Border {
     }
 }
 
-/// The graphics card counts from the bottom of the screen, we count from the top.
-fn from_below(place: Place, screen: Size<i32, Physical>) -> (f32, f32, f32, f32) {
-    let bottom = screen.h - place.y - place.height;
-    (place.x as f32, bottom as f32, place.width as f32, place.height as f32)
+/// We count from the top of the screen. On a canvas that's upside down, the graphics card counts from the bottom.
+fn on_canvas(place: Place, screen: Size<i32, Physical>, turned: Transform) -> (f32, f32, f32, f32) {
+    let start = if turned == Transform::Flipped180 { screen.h - place.y - place.height } else { place.y };
+    (place.x as f32, start as f32, place.width as f32, place.height as f32)
 }

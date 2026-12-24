@@ -2,26 +2,19 @@ use std::{error::Error, mem};
 
 use oblio_world::Fit;
 use smithay::{
-    backend::{
-        egl::{context::GlAttributes, ffi::egl},
-        renderer::{
-            Frame, Renderer,
-            element::{
-                Kind, RenderElement,
-                memory::MemoryRenderBufferRenderElement,
-                surface::{WaylandSurfaceRenderElement, render_elements_from_surface_tree},
-                utils::RescaleRenderElement,
-            },
-            gles::{GlesError, GlesFrame, GlesRenderer},
-            utils::import_surface_tree,
+    backend::renderer::{
+        Frame, Renderer,
+        element::{
+            Kind, RenderElement,
+            memory::MemoryRenderBufferRenderElement,
+            surface::{WaylandSurfaceRenderElement, render_elements_from_surface_tree},
+            utils::RescaleRenderElement,
         },
-        winit::{self, WinitEventLoop, WinitGraphicsBackend},
+        gles::{GlesError, GlesFrame, GlesRenderer},
+        utils::import_surface_tree,
     },
-    reexports::{
-        wayland_server::protocol::wl_surface::WlSurface,
-        winit::{dpi::LogicalSize, window::Window},
-    },
-    utils::{Logical, Physical, Point, Rectangle, Size, Transform},
+    reexports::wayland_server::protocol::wl_surface::WlSurface,
+    utils::{Logical, Physical, Point, Rectangle, Size},
 };
 
 use super::{
@@ -29,6 +22,7 @@ use super::{
     cursor::Cursor,
 };
 use crate::{
+    host::Host,
     theme::Theme,
     title_bar::{Painter, TitleBar},
 };
@@ -75,9 +69,9 @@ struct Ready {
     popups: Vec<Part>,
 }
 
-/// What we draw on. For now that's a window on the desktop we run in.
+/// Draws on what we run on.
 pub struct Screen {
-    window: WinitGraphicsBackend<GlesRenderer>,
+    host: Host,
     painter: Painter,
     borders: BorderPrograms,
     /// The windows in the last picture, with everything it takes to draw them again. Also when their app is gone.
@@ -85,43 +79,33 @@ pub struct Screen {
 }
 
 impl Screen {
-    /// The screen, and what the person does with it.
-    pub fn open() -> Result<(Self, WinitEventLoop), Box<dyn Error>> {
-        // Our own window goes through X11 when it can: on Wayland, showing a picture can hold everything else up.
-        // Apps inside are not affected.
-        if std::env::var_os("DISPLAY").is_some() {
-            // SAFETY: nothing else runs yet that could be reading it.
-            unsafe { std::env::remove_var("WAYLAND_DISPLAY") };
-        }
-        // "Transparent" because Smithay draws in a format that has transparency, and NVIDIA refuses to mix the two on X11.
-        // Nothing shines through: the background is solid.
-        let size = LogicalSize::new(1280, 800);
-        let window = Window::default_attributes().with_title("Oblio").with_inner_size(size).with_transparent(true);
-        // Smithay's own choice for `cargo run` is a slower debug mode.
-        let graphics = GlAttributes { version: (3, 0), profile: None, debug: false, vsync: false };
-
-        let (mut window, person) = winit::init_from_attributes_with_gl_attr::<GlesRenderer>(window, graphics)?;
-        let borders = BorderPrograms::new(window.renderer())?;
-        Ok((Self { window, borders, painter: Painter::new(), last: Vec::new() }, person))
+    pub fn new(mut host: Host) -> Result<Self, GlesError> {
+        let borders = BorderPrograms::new(host.renderer())?;
+        Ok(Self { host, borders, painter: Painter::new(), last: Vec::new() })
     }
 
     /// How big it is at this moment. It can change any time.
     pub fn size(&self) -> Size<i32, Physical> {
-        self.window.window_size()
+        self.host.size()
+    }
+
+    pub fn refresh(&self) -> i32 {
+        self.host.refresh()
+    }
+
+    /// Can it take a picture now?
+    pub fn is_ready(&self) -> bool {
+        self.host.is_ready()
     }
 
     /// We draw the cursor ourselves, so the desktop we run in must hide its own. Unless we have none.
     pub fn hide_other_cursor(&self, cursor: &Cursor) {
-        let window = self.window.window();
-        if let Cursor::NoTheme(icon) = cursor {
-            window.set_cursor(*icon);
-        }
-        window.set_cursor_visible(matches!(cursor, Cursor::NoTheme(_)));
+        self.host.set_other_cursor(if let Cursor::NoTheme(icon) = cursor { Some(*icon) } else { None });
     }
 
     /// Give the graphics card what an app drew. That's the slow part of drawing, and it doesn't depend on the screen's size.
     pub fn load(&mut self, surface: &WlSurface) -> Result<(), GlesError> {
-        import_surface_tree(self.window.renderer(), surface)
+        import_surface_tree(self.host.renderer(), surface)
     }
 
     /// Draw everything, from back to front, with the cursor on top.
@@ -136,17 +120,18 @@ impl Screen {
         // They're behind the others: those are in front of where it was, or don't touch it.
         ready.extend(mem::take(&mut self.last).into_iter().filter(|old| scene.leaving.contains(&old.window)));
         let (front, back) = (self.parts(&scene.front), self.parts(&scene.back));
-        let cursor = cursor.prepare(self.window.renderer())?;
-        {
-            let (renderer, mut canvas) = self.window.bind()?;
-            let mut frame = renderer.render(&mut canvas, size, Transform::Flipped180)?;
+        let cursor = cursor.prepare(self.host.renderer())?;
+        let turned = self.host.turned();
+        let done = {
+            let (renderer, mut canvas) = self.host.canvas()?;
+            let mut frame = renderer.render(&mut canvas, size, turned)?;
             frame.clear(theme.background, &[Rectangle::from_size(size)])?;
             for part in back.iter().rev() {
                 draw_part(&mut frame, part)?;
             }
             for Ready { parts, border, bar, popups, .. } in ready.iter().rev() {
-                self.borders.draw(&mut frame, border, size)?;
-                self.borders.cut(&mut frame, border, size);
+                self.borders.draw(&mut frame, border, size, turned)?;
+                self.borders.cut(&mut frame, border, size, turned);
                 for part in parts.iter().rev() {
                     draw_part(&mut frame, part)?;
                 }
@@ -163,11 +148,10 @@ impl Screen {
                 draw_part(&mut frame, part)?;
             }
             cursor.draw(&mut frame)?;
-            let _ = frame.finish()?;
-        }
+            frame.finish()?
+        };
         self.last = ready;
-        self.window.submit(None)?;
-        self.dont_wait()
+        self.host.show(done)
     }
 
     /// Put everything in its place, and paint the title bars that changed.
@@ -175,7 +159,7 @@ impl Screen {
         let mut ready = Vec::new();
         for Picture { window, surface, skip, fit, border, bar, popups } in pictures {
             let popups = self.parts(popups);
-            let renderer = self.window.renderer();
+            let renderer = self.host.renderer();
             let parts = parts_of(renderer, surface, fit, *skip);
             let bar = bar.as_ref().map(|bar| {
                 let picture = self.painter.picture(bar, theme);
@@ -191,20 +175,11 @@ impl Screen {
     }
 
     fn parts(&mut self, drawings: &[Drawing]) -> Vec<Part> {
-        let renderer = self.window.renderer();
+        let renderer = self.host.renderer();
         drawings
             .iter()
             .flat_map(|Drawing { surface, fit }| parts_of(renderer, surface, fit, Point::default()))
             .collect()
-    }
-
-    /// Hand over a picture and carry on. Otherwise the graphics driver makes us stand still until the screen is ready, up to
-    /// 17 ms for every picture. Smithay has a setting for this, but doesn't pass it on. It only works after the first picture.
-    fn dont_wait(&mut self) -> Result<(), Box<dyn Error>> {
-        let display = self.window.renderer().egl_context().display().get_display_handle();
-        // SAFETY: the display is open for as long as we hold its handle.
-        let done = unsafe { egl::SwapInterval(**display, 0) };
-        if done == egl::FALSE { Err("the graphics driver won't stop waiting for the screen".into()) } else { Ok(()) }
     }
 }
 
