@@ -1,0 +1,2 @@
+target/release/oblio-compositor usr/libexec/oblio
+target/release/oblio-session usr/libexec/oblio

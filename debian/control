@@ -1,0 +1,20 @@
+Source: oblio-compositor
+Section: x11
+Priority: optional
+Maintainer: tudorblank <118472364+tudorblank@users.noreply.github.com>
+Build-Depends: debhelper-compat (= 13), cargo (>= 1.88), rustc (>= 1.88),
+ libgbm-dev, libinput-dev, libseat-dev, libudev-dev, libxkbcommon-dev,
+ pkgconf
+Standards-Version: 4.7.2
+Homepage: https://github.com/oblio-os/oblio-compositor
+Rules-Requires-Root: no
+
+Package: oblio-compositor
+Architecture: amd64
+Depends: ${misc:Depends}, ${shlibs:Depends}, libegl1, libgles2,
+ libgl1-mesa-dri, xkb-data
+Description: Oblio's compositor: windows, the keyboard and the mouse
+ Puts windows on the screen and decides where they go. It comes with
+ oblio-session, which keeps apps open when the compositor starts again.
+ .
+ Install oblio-desktop to get everything that belongs with it.
