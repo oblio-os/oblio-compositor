@@ -27,11 +27,21 @@ pub struct WindowSettings {
     pub corner_radius: i32,
     pub inactive_color: Color32F,
     pub resize_area: i32,
+    /// Hold our key, and you see where each arrow would take you.
+    pub direction_guide: bool,
+    /// How long you hold it before you see that, in milliseconds.
+    pub direction_guide_delay: i32,
 }
 
 impl Default for WindowSettings {
     fn default() -> Self {
-        Self { corner_radius: 10, inactive_color: hex(0x444548), resize_area: 10 }
+        Self {
+            corner_radius: 10,
+            inactive_color: hex(0x444548),
+            resize_area: 10,
+            direction_guide: true,
+            direction_guide_delay: 300,
+        }
     }
 }
 
@@ -67,6 +77,13 @@ impl Settings {
             corner_radius: windows.number("corner_radius", 0..=24, new.corner_radius, old.corner_radius),
             inactive_color: windows.color("inactive_color", new.inactive_color, old.inactive_color),
             resize_area: windows.number("resize_area", 2..=30, new.resize_area, old.resize_area),
+            direction_guide: windows.value("direction_guide", Item::as_bool, new.direction_guide, old.direction_guide),
+            direction_guide_delay: windows.number(
+                "direction_guide_delay",
+                0..=2000,
+                new.direction_guide_delay,
+                old.direction_guide_delay,
+            ),
         };
         let (new, old) = (default.title_bar_look, now.title_bar_look);
         let side = |item: &Item| ButtonSide::from_text(item.as_str()?);

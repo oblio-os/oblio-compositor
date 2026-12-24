@@ -34,6 +34,7 @@ impl Oblio {
             self.shortcut(shortcut);
         }
         self.end_path_without_our_key();
+        self.start_or_stop_guide();
     }
 
     /// Another window than ours is in front now. We won't hear it when you let go of a key, like of Alt in Alt+Tab.
@@ -44,6 +45,7 @@ impl Oblio {
             keyboard.input::<(), _>(self, key, KeyState::Released, serial, self.time, |_, _, _| FilterResult::Forward);
         }
         self.end_path_without_our_key();
+        self.start_or_stop_guide();
     }
 
     /// Are you holding our key now? Then a click is ours too.

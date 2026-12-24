@@ -89,6 +89,20 @@ fn the_opposite_arrow_takes_back_a_step() {
 }
 
 #[test]
+fn you_can_see_beforehand_where_each_arrow_goes() {
+    let mut world = three_tiles();
+    world.use_window(1);
+    assert_eq!(world.within_reach(), [2]);
+    // The way back counts too: from 3 to 1, and right goes to 3 again.
+    world.use_window(3);
+    assert_eq!(world.within_reach(), [1, 2]);
+    world.use_neighbour(Left);
+    assert_eq!(world.within_reach(), [3]);
+    // Looking changes nothing.
+    assert_eq!((world.last_used(), walk(&mut world, &[Right])), (Some(1), vec![3]));
+}
+
+#[test]
 fn the_way_back_ends() {
     let ends: [fn(&mut World); 4] = [
         // You let go of the key.

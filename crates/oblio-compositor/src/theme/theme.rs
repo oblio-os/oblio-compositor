@@ -34,6 +34,13 @@ impl Default for Theme {
 }
 
 impl Theme {
+    /// Halfway between the accent and this colour.
+    pub fn soft_accent(&self, other: Color32F) -> Color32F {
+        let half = |one: f32, other: f32| (one + other) / 2.0;
+        let accent = self.accent;
+        Color32F::new(half(accent.r(), other.r()), half(accent.g(), other.g()), half(accent.b(), other.b()), 1.0)
+    }
+
     /// A title bar. Without the keyboard it's a bit darker.
     pub fn bar(&self, in_use: bool) -> Color32F {
         let part = if in_use { 1.0 } else { 0.72 };

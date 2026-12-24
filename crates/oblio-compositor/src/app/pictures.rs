@@ -19,26 +19,32 @@ impl Oblio {
     pub fn scene(&self) -> Scene {
         let (front, back) = self.visible_layers();
         let drawing = |layer: &&Layer| Drawing { surface: layer.surface().clone(), fit: layer.fit() };
+        let guided = self.guided_to();
+        let picture = |id| self.picture(self.windows.get(id)?, guided.contains(&id));
         let popups = front.iter().chain(&back).flat_map(|layer| self.layer_popups(layer));
         Scene {
             front: popups.chain(front.iter().map(drawing)).collect(),
-            windows: self.world.visible().into_iter().filter_map(|id| self.picture(self.windows.get(id)?)).collect(),
+            windows: self.world.visible().into_iter().filter_map(picture).collect(),
             leaving: self.world.leaving(),
             back: back.iter().map(drawing).collect(),
         }
     }
 
     /// Until the app has drawn something, there's nothing to put a border around.
-    fn picture(&self, window: &AppWindow) -> Option<Picture> {
+    fn picture(&self, window: &AppWindow, guided: bool) -> Option<Picture> {
         let (place, frame) = (self.world.shown(window.id)?, self.world.frame_shown(window.id)?);
         let look = &self.settings.windows;
-        let in_use = self.in_use() == Some(window.id);
+        let color = match self.in_use() {
+            Some(id) if id == window.id => self.settings.theme.accent,
+            _ if guided => self.settings.theme.soft_accent(look.inactive_color),
+            _ => look.inactive_color,
+        };
         let border = Border {
             outer: place,
             inner: frame.inside(place),
             // Nothing to round in the corners of the screen.
             radius: if frame.shape == Shape::Fullscreen { 0 } else { look.corner_radius },
-            color: if in_use { self.settings.theme.accent } else { look.inactive_color },
+            color,
         };
         Some(Picture {
             window: window.id,

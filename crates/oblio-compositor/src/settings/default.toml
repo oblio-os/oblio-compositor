@@ -34,6 +34,10 @@ corner_radius = 10
 inactive_color = "#444548"
 # How far from the border you can still grab it to resize, on both sides, in pixels: 2 to 30.
 resize_area = 10
+# Hold Alt, and the windows that the arrows would take you to get a soft border in the accent colour. true or false.
+direction_guide = true
+# How long you hold Alt before you see it, in milliseconds: 0 to 2000. 0 is at once.
+direction_guide_delay = 300
 
 [tiling]
 # The empty space between two tiled windows, in pixels: 0 to 60.

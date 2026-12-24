@@ -12,6 +12,7 @@ use smithay::{
 
 use super::wake;
 use crate::{
+    input::DirectionGuide,
     layer::{Layer, Layers},
     mouse::{Cursors, Mouse},
     popup::Popups,
@@ -36,6 +37,8 @@ pub struct Oblio {
     pub wayland: Wayland,
     pub mouse: Mouse,
     pub popups: Popups,
+    /// Where the arrows would take you.
+    pub direction_guide: DirectionGuide,
     pub layers: Layers,
     /// Something looks different, so a new picture is needed.
     pub changed: bool,
@@ -57,6 +60,7 @@ impl Oblio {
             wayland: Wayland::new(display)?,
             mouse: Mouse::new(Cursors::new(CursorSettings::default())),
             popups: Popups::default(),
+            direction_guide: DirectionGuide::default(),
             layers: Layers::default(),
             changed: true,
             time: 0,
@@ -92,8 +96,11 @@ impl Oblio {
         let mut drawn = Instant::now();
         while !oblio.closed {
             // Something to draw: sleep until it's time for the next picture. Nothing to draw: until something happens, a cursor
-            // that moves looks different, or an app takes too long.
-            let next_look = [oblio.mouse.next_look, oblio.together.time_is_up()].into_iter().flatten().min();
+            // that moves looks different, the direction guide comes, or an app takes too long.
+            let next_look = [oblio.mouse.next_look, oblio.direction_guide.comes_at(), oblio.together.time_is_up()]
+                .into_iter()
+                .flatten()
+                .min();
             let until_then = next_look.map(|at| at.saturating_duration_since(Instant::now()));
             let wait = if oblio.changed { Some(BETWEEN_PICTURES.saturating_sub(drawn.elapsed())) } else { until_then };
             events.dispatch(wait, &mut oblio)?;
@@ -103,6 +110,7 @@ impl Oblio {
             if oblio.changed && drawn.elapsed() >= BETWEEN_PICTURES {
                 drawn = Instant::now();
                 oblio.change_tiles();
+                oblio.show_guide_in_time();
                 let cursor = oblio.cursor();
                 screen.hide_other_cursor(&cursor);
                 for surface in oblio.surfaces() {

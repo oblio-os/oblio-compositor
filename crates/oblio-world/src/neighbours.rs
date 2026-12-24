@@ -6,6 +6,7 @@ use crate::{Place, Shape, Side, World};
 const AHEAD: f64 = 0.3 * PI;
 
 /// The way you went with the arrows while you held the key. Letting go of it, or using a window in another way, ends it.
+#[derive(Clone)]
 pub(crate) struct Path {
     here: Stop,
     /// Where you came from, and to which side you went there. The last one at the end.
@@ -36,24 +37,36 @@ impl World {
     /// Use the window on this side of the one in use. If you just came from there, you go back. From a tile you go to a tile, and
     /// from a floating window to a floating one. If there's nothing, you stay. Only windows that you can see count.
     pub fn use_neighbour(&mut self, side: Side) {
-        let Some(window) = self.last_used() else { return };
-        let Some(place) = self.place_to_go(window) else { return };
+        if let Some(path) = self.path_to(side) {
+            self.use_window(path.here.window);
+            self.path = Some(path);
+        }
+    }
+
+    /// The windows that the arrows would take you to now.
+    pub fn within_reach(&self) -> Vec<u64> {
+        let sides = [Side::Left, Side::Right, Side::Top, Side::Bottom];
+        sides.into_iter().filter_map(|side| Some(self.path_to(side)?.here.window)).collect()
+    }
+
+    /// The path after one more step to this side, if there's a window.
+    fn path_to(&self, side: Side) -> Option<Path> {
+        let window = self.last_used()?;
+        let place = self.place_to_go(window)?;
         let others = self.others_like(window);
-        let path = self.path.take().filter(|path| path.fits((window, place), &others));
+        let path = self.path.clone().filter(|path| path.fits((window, place), &others));
         let mut path = path.unwrap_or_else(|| Path { here: Stop { window, place, line: None }, steps: Vec::new() });
 
         let back = path.steps.last().filter(|(_, went)| *went == side.opposite());
         if let Some((from, _)) = back.copied() {
             path.steps.pop();
             path.here = from;
-        } else if let Some(next) = self.straight_ahead(path.here, side, &others) {
+        } else {
+            let next = self.straight_ahead(path.here, side, &others)?;
             path.steps.push((path.here, side));
             path.here = next;
         }
-        if path.here.window != window {
-            self.use_window(path.here.window);
-        }
-        self.path = Some(path);
+        Some(path)
     }
 
     /// You let go of the key: the next arrow starts from the middle of the window in use.
