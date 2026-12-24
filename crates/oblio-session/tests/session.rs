@@ -61,7 +61,7 @@ fn a_broken_shell_leaves_the_compositor_alone() {
 }
 
 #[test]
-fn after_a_broken_update_the_compositor_that_worked_comes_back() {
+fn after_every_broken_update_the_compositor_that_worked_comes_back() {
     let folder = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("update");
     let _ = fs::remove_dir_all(&folder);
     fs::create_dir_all(&folder).unwrap();
@@ -76,5 +76,6 @@ fn after_a_broken_update_the_compositor_that_worked_comes_back() {
         .unwrap();
     let said = String::from_utf8(output.stderr).unwrap();
     assert!(output.status.success(), "{said}");
-    assert_eq!(said.matches("stopped").count(), 6, "{said}");
+    assert_eq!(said.matches("exit status: 1").count(), 11, "{said}");
+    assert_eq!(said.matches("going back").count(), 2, "{said}");
 }

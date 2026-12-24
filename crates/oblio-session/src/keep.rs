@@ -2,7 +2,10 @@ use std::{
     error::Error,
     fs::File,
     io,
-    os::{fd::AsRawFd, unix::process::CommandExt},
+    os::{
+        fd::AsRawFd,
+        unix::process::{CommandExt, ExitStatusExt},
+    },
     path::Path,
     process::{Command, ExitStatus},
     thread,
@@ -25,29 +28,30 @@ pub fn keep(place: &Path, prepare: impl Fn(&mut Command)) -> Result<(), Box<dyn 
     let mut worked: Option<File> = None;
     loop {
         let start = Instant::now();
-        let (file, end) = match patience.next(worked.is_some()) {
+        let (newest, end) = match patience.next(worked.is_some()) {
             Some(Try::Newest) => match File::open(place) {
-                Ok(file) => (Some(file), run(Command::new(place), &prepare)),
+                Ok(newest) => (Some(newest), run(Command::new(place), &prepare)),
                 Err(error) => (None, Err(error)),
             },
             Some(Try::LastThatWorked) => {
                 eprintln!("oblio-session: going back to the {name} that worked");
-                let last = worked.take();
-                let path = format!("/proc/self/fd/{}", last.as_ref().map_or(-1, AsRawFd::as_raw_fd));
+                let path = format!("/proc/self/fd/{}", worked.as_ref().map_or(-1, AsRawFd::as_raw_fd));
                 let mut command = Command::new(path);
                 command.arg0(place);
-                (last, run(command, &prepare))
+                (None, run(command, &prepare))
             }
             None => return Err(format!("{name} keeps stopping right after it starts").into()),
         };
+        let asked = end.as_ref().is_ok_and(|end| end.signal() == Some(Signal::TERM.as_raw()));
         match end {
             Ok(end) if end.success() => return Ok(()),
             Ok(end) => eprintln!("oblio-session: {name} stopped ({end})"),
             Err(error) => eprintln!("oblio-session: {name}: {error}"),
         }
-        if patience.stopped_after(start.elapsed()) {
-            worked = file;
-        } else {
+        if patience.stopped_after(start.elapsed(), asked) {
+            // Without a newest, this was the one that worked before.
+            worked = newest.or(worked);
+        } else if !asked {
             thread::sleep(PAUSE);
         }
     }
