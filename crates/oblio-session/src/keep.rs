@@ -19,20 +19,31 @@ use crate::patience::{End, Patience, Try};
 /// What it needs may be free again a moment later, like the screen.
 const PAUSE: Duration = Duration::from_millis(200);
 
-/// Start the program that's in this place, and start it again whenever it stops, until it ends well. An update can put a newer one
-/// there. If that one doesn't work, the last one that did comes back.
-pub fn keep(place: &Path, prepare: impl Fn(&mut Command)) -> Result<(), Box<dyn Error>> {
-    let name = place.display();
+/// Start this program, and start it again whenever it stops, until it ends well. An update can put a newer one in its place. If
+/// that one doesn't work, the last one that did comes back.
+///
+/// When there's one with the same name in the folder with your own ones, that goes first. Every start looks again.
+pub fn keep(official: &Path, mine: Option<&Path>, prepare: impl Fn(&mut Command)) -> Result<(), Box<dyn Error>> {
+    let mine = mine.zip(official.file_name()).map(|(folder, name)| folder.join(name));
     let mut patience = Patience::default();
     // Open, so it's still there for us when an update has replaced it.
     let mut worked: Option<File> = None;
     loop {
         let start = Instant::now();
-        let (newest, end) = match patience.next(worked.is_some()) {
-            Some(Try::Newest) => match File::open(place) {
-                Ok(newest) => (Some(newest), run(Command::new(place), &prepare)),
-                Err(error) => (None, Err(error)),
-            },
+        let mine = mine.as_deref().filter(|mine| mine.exists());
+        let what = patience.next(worked.is_some(), mine.is_some());
+        let place = mine.filter(|_| what != Some(Try::Official)).unwrap_or(official);
+        let name = place.display();
+        let (opened, end) = match what {
+            Some(which @ (Try::Newest | Try::Official)) => {
+                if which == Try::Official {
+                    eprintln!("oblio-session: going back to the official {name}");
+                }
+                match File::open(place) {
+                    Ok(program) => (Some(program), run(Command::new(place), &prepare)),
+                    Err(error) => (None, Err(error)),
+                }
+            }
             Some(Try::LastThatWorked) => {
                 eprintln!("oblio-session: going back to the {name} that worked");
                 let path = format!("/proc/self/fd/{}", worked.as_ref().map_or(-1, AsRawFd::as_raw_fd));
@@ -55,8 +66,8 @@ pub fn keep(place: &Path, prepare: impl Fn(&mut Command)) -> Result<(), Box<dyn 
             Err(error) => eprintln!("oblio-session: {name}: {error}"),
         }
         if patience.stopped_after(start.elapsed(), why) {
-            // Without a newest, this was the one that worked before.
-            worked = newest.or(worked);
+            // Otherwise this was the one that worked before.
+            worked = opened.or(worked);
         } else if why != End::Asked {
             thread::sleep(PAUSE);
         }

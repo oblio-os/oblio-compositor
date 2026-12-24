@@ -79,3 +79,27 @@ fn after_every_broken_update_the_compositor_that_worked_comes_back() {
     assert_eq!(said.matches("exit status: 1").count(), 11, "{said}");
     assert_eq!(said.matches("going back").count(), 2, "{said}");
 }
+
+#[test]
+fn your_own_compositor_goes_first_until_it_doesnt_work_or_is_gone() {
+    let folder = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("mine");
+    let _ = fs::remove_dir_all(&folder);
+    fs::create_dir_all(folder.join("own")).unwrap();
+    for (program, script) in [
+        ("own/compositor", "echo own >> ran; exit 1"),
+        // The second time, there's none of your own any more.
+        ("compositor", "echo official >> ran; [ -d own ] || exit 0; rm -r own; kill $$"),
+    ] {
+        fs::write(folder.join(program), format!("#!/bin/sh\n{script}\n")).unwrap();
+        Command::new("chmod").arg("+x").arg(folder.join(program)).status().unwrap();
+    }
+    let output = Command::new(env!("CARGO_BIN_EXE_oblio-session"))
+        .args(["--mine", "own"])
+        .arg(folder.join("compositor"))
+        .env("XDG_RUNTIME_DIR", &folder)
+        .current_dir(&folder)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8(output.stderr).unwrap());
+    assert_eq!(fs::read_to_string(folder.join("ran")).unwrap(), format!("{}official\nofficial\n", "own\n".repeat(5)));
+}

@@ -26,16 +26,32 @@ pub enum Listener {
     Real(real::Listener),
 }
 
-impl Host {
-    /// Inside another desktop we're a window. Without one, we take the screen, the keyboard and the mouse.
-    pub fn open() -> Result<(Self, Listener, Terminals), Box<dyn Error>> {
+/// We may use what we run on.
+pub enum Turn {
+    Window,
+    Real(real::Turn),
+}
+
+impl Turn {
+    /// Inside another desktop we're a window. Without one, we take the screen, the keyboard and the mouse. That can only be when
+    /// you're not in a text terminal, so this can take as long as you want.
+    pub fn wait() -> Result<Self, Box<dyn Error>> {
         let another_desktop = ["DISPLAY", "WAYLAND_DISPLAY"].iter().any(|name| env::var_os(name).is_some());
-        if another_desktop {
-            let (window, listener) = window::open()?;
-            Ok((Self::Window(window), Listener::Window(listener), Terminals::none()))
-        } else {
-            let (screen, listener, terminals) = real::open()?;
-            Ok((Self::Real(screen), Listener::Real(listener), terminals))
+        Ok(if another_desktop { Self::Window } else { Self::Real(real::Turn::wait()?) })
+    }
+}
+
+impl Host {
+    pub fn open(turn: Turn) -> Result<(Self, Listener, Terminals), Box<dyn Error>> {
+        match turn {
+            Turn::Window => {
+                let (window, listener) = window::open()?;
+                Ok((Self::Window(window), Listener::Window(listener), Terminals::none()))
+            }
+            Turn::Real(turn) => {
+                let (screen, listener, terminals) = real::open(turn)?;
+                Ok((Self::Real(screen), Listener::Real(listener), terminals))
+            }
         }
     }
 

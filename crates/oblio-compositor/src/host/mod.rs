@@ -6,6 +6,6 @@ mod real;
 mod terminals;
 mod window;
 
-pub use host::{Host, Listener};
+pub use host::{Host, Listener, Turn};
 pub use news::News;
 pub use terminals::Terminals;

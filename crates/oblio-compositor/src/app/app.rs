@@ -14,7 +14,7 @@ use smithay::{
 
 use super::{Door, freeze::Freeze, memory::Memory, wake};
 use crate::{
-    host::{Host, Terminals},
+    host::{Host, Terminals, Turn},
     input::DirectionGuide,
     layer::{Layer, Layers},
     mouse::{Cursors, Mouse},
@@ -79,9 +79,10 @@ impl Oblio {
     }
 
     pub fn run(door: Door) -> Result<(), Box<dyn Error>> {
-        // Starting counts too.
+        let turn = Turn::wait()?;
+        // Starting counts too, but not the wait for our turn.
         let freeze = Freeze::guard();
-        let (host, outside, terminals) = Host::open()?;
+        let (host, outside, terminals) = Host::open(turn)?;
         let mut screen = Screen::new(host)?;
         let mut display: Display<Self> = Display::new()?;
 

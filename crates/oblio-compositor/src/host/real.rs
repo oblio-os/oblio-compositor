@@ -29,7 +29,7 @@ use smithay::{
     },
     output::Mode as OutputMode,
     reexports::{
-        calloop::LoopHandle,
+        calloop::{Dispatcher, EventLoop, LoopHandle},
         drm::control::{Device, Mode, ModeTypeFlags, connector, crtc},
         input::Libinput,
     },
@@ -61,9 +61,29 @@ pub struct Listener {
     card: Rc<RefCell<Card>>,
 }
 
-pub(super) fn open() -> Result<(Screen, Listener, Terminals), Box<dyn Error>> {
-    // The system lets one program at a time use the screen and the keyboard: the one you see. We ask to be that one.
-    let (mut session, news) = LibSeatSession::new()?;
+/// The system lets one program at a time use the screen and the keyboard: the one you see. This is our turn.
+pub struct Turn {
+    session: LibSeatSession,
+    news: LibSeatSessionNotifier,
+}
+
+impl Turn {
+    /// We can be started while you're in a text terminal, for a new version of us. Then it's our turn when you're back.
+    pub(super) fn wait() -> Result<Self, Box<dyn Error>> {
+        let (session, news) = LibSeatSession::new()?;
+        let news = Dispatcher::new(news, |_, (), ()| ());
+        let mut events: EventLoop<()> = EventLoop::try_new()?;
+        let listening = events.handle().register_dispatcher(news.clone())?;
+        while !session.is_active() {
+            events.dispatch(None, &mut ())?;
+        }
+        events.handle().remove(listening);
+        Ok(Self { session, news: news.into_source_inner() })
+    }
+}
+
+pub(super) fn open(turn: Turn) -> Result<(Screen, Listener, Terminals), Box<dyn Error>> {
+    let Turn { mut session, news } = turn;
     let seat = session.seat();
 
     let path = udev::primary_gpu(&seat)?.ok_or("there's no graphics card")?;
