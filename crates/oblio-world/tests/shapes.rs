@@ -1,6 +1,6 @@
 mod common;
 use common::{draw, open};
-use oblio_world::{Grip, Place, Shape, World};
+use oblio_world::{DesktopNumber, Grip, Place, Shape, World};
 
 const SCREEN: Place = Place { x: 0, y: 0, width: 1280, height: 800 };
 
@@ -33,9 +33,9 @@ fn the_last_minimised_window_comes_back_first_on_its_own_desktop() {
 
     // A window that closed while it was away isn't waited for.
     world.close(2);
-    world.go_to(5);
+    world.go_to(DesktopNumber(5));
     world.bring_back_last();
-    assert_eq!((world.desktop(), world.last_used()), (1, Some(3)));
+    assert_eq!((world.desktop(), world.last_used()), (DesktopNumber(1), Some(3)));
     world.bring_back_last();
     assert_eq!((world.last_used(), world.place(1)), (Some(1), place));
     world.bring_back_last();

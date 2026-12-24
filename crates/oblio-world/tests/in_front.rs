@@ -2,7 +2,7 @@
 // who makes way for the window that you use.
 mod common;
 use common::*;
-use oblio_world::{Drawn, Place, Shape, World};
+use oblio_world::{DesktopNumber, Drawn, Place, Shape, World};
 
 /// What all tiles together take on this screen, and so a maximised window too.
 const TILED_SPACE: Place = Place { x: 20, y: 20, width: 960, height: 560 };
@@ -168,7 +168,7 @@ fn using_a_tile_that_is_hidden_shows_it() {
     world.use_window(2);
     assert_eq!(world.shape(1), Shape::Maximised);
     world.bring_back_last();
-    world.go_to(2);
+    world.go_to(DesktopNumber(2));
     arrive(&mut world, true);
     assert_eq!(world.shape(1), Shape::Maximised);
 }
@@ -269,7 +269,7 @@ fn whatever_you_do_the_order_is_right_and_you_see_what_you_use() {
             (4, Some(id)) => world.switch_maximised(id),
             (5, Some(id)) => world.switch_fullscreen(id),
             (6, Some(id)) => world.use_window(id),
-            (7, _) => world.go_to(1 + next(2)),
+            (7, _) => world.go_to(DesktopNumber(1 + next(2))),
             // An app may ask, whether you use it or not.
             (8, Some(id)) => world.maximise(id, true),
             (9, Some(id)) => world.fullscreen(id, true),

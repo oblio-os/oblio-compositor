@@ -1,4 +1,4 @@
-use crate::{Shape, World};
+use crate::{DesktopNumber, Shape, World};
 
 // Tiled, floating, maximised or fullscreen. After the last two, a window is what it was before.
 impl World {
@@ -25,11 +25,9 @@ impl World {
 
     /// What you use is never hidden: the windows that you used before it make way. A fullscreen one gets maximised, whatever comes.
     /// A maximised one goes back to its own place for a tile, because that's behind it, and for the next one that you maximise.
-    pub(crate) fn make_way(&mut self, desktop: u64) {
-        let here = |id: &u64| self.desktop_of(*id) == Some(desktop) && !self.is_minimised(*id);
-        let last_used_first: Vec<u64> = self.recent.iter().rev().copied().filter(here).collect();
+    pub(crate) fn make_way(&mut self, desktop: DesktopNumber) {
         let mut needs_the_tiled_space = false;
-        for (at, id) in last_used_first.into_iter().enumerate() {
+        for (at, id) in self.on_desktop(desktop).into_iter().enumerate() {
             let Some(window) = self.window_mut(id) else { continue };
             if window.fullscreen && at > 0 {
                 (window.fullscreen, window.maximised) = (false, true);

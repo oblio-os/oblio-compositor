@@ -31,3 +31,19 @@ pub enum Side {
     Top,
     Bottom,
 }
+
+impl Side {
+    /// Left or right, and not up or down.
+    pub fn is_sideways(self) -> bool {
+        matches!(self, Self::Left | Self::Right)
+    }
+
+    pub fn opposite(self) -> Self {
+        match self {
+            Self::Left => Self::Right,
+            Self::Right => Self::Left,
+            Self::Top => Self::Bottom,
+            Self::Bottom => Self::Top,
+        }
+    }
+}

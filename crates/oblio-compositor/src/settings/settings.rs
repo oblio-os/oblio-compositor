@@ -13,10 +13,10 @@ pub struct Settings {
     pub theme: Theme,
     /// Borders, title bars and gaps.
     pub sizes: Sizes,
-    pub window_settings: WindowSettings,
+    pub windows: WindowSettings,
     /// Which apps have a title bar.
     pub title_bars: TitleBars,
-    pub title_bar_settings: TitleBarSettings,
+    pub title_bar_look: TitleBarSettings,
     pub cursor: CursorSettings,
     pub default_apps: DefaultApps,
 }
@@ -62,15 +62,15 @@ impl Settings {
             inner_gap: tiling.number("inner_gap", 0..=60, new.inner_gap, old.inner_gap),
             outer_gap: tiling.number("outer_gap", 0..=60, new.outer_gap, old.outer_gap),
         };
-        let (new, old) = (default.window_settings, &now.window_settings);
-        let window_settings = WindowSettings {
+        let (new, old) = (default.windows, &now.windows);
+        let windows = WindowSettings {
             corner_radius: windows.number("corner_radius", 0..=24, new.corner_radius, old.corner_radius),
             inactive_color: windows.color("inactive_color", new.inactive_color, old.inactive_color),
             resize_area: windows.number("resize_area", 2..=30, new.resize_area, old.resize_area),
         };
-        let (new, old) = (default.title_bar_settings, now.title_bar_settings);
+        let (new, old) = (default.title_bar_look, now.title_bar_look);
         let side = |item: &Item| ButtonSide::from_text(item.as_str()?);
-        let title_bar_settings = TitleBarSettings {
+        let title_bar_look = TitleBarSettings {
             show_title: bars.value("show_title", Item::as_bool, new.show_title, old.show_title),
             icon_size: bars.number("icon_size", 6..=28, new.icon_size, old.icon_size),
             buttons: bars.value("buttons", side, new.buttons, old.buttons),
@@ -89,9 +89,9 @@ impl Settings {
         Ok(Self {
             theme,
             sizes,
-            window_settings,
+            windows,
             title_bars: title_bars(&bars, &now.title_bars),
-            title_bar_settings,
+            title_bar_look,
             cursor,
             default_apps,
         })

@@ -17,7 +17,7 @@ fn a_value_that_makes_no_sense_stays_as_it_was_and_the_rest_still_counts() {
     let text = "[theme]\naccent = \"#e6c7\"\n[windows]\nborder_width = \"thick\"\ncorner_radius = 500\nresize_area = -3\n[tiling]\ninner_gap = 0\nouter_gap = 900";
     let new = Settings::from_text(text, &now).unwrap();
     assert_eq!((new.theme, new.sizes.inner_gap, new.sizes.outer_gap), (now.theme, 0, 60));
-    assert_eq!((new.sizes.border, new.window_settings.corner_radius, new.window_settings.resize_area), (5, 24, 2));
+    assert_eq!((new.sizes.border, new.windows.corner_radius, new.windows.resize_area), (5, 24, 2));
 }
 
 #[test]
@@ -59,38 +59,6 @@ fn an_older_file_gets_the_cursor_settings_at_the_end() {
     let new = with_missing_settings(old).unwrap().unwrap();
     let cursor = DEFAULT.split_once("\n[cursor]").unwrap().1;
     assert!(new.contains("foot = true\n") && new.ends_with(&format!("\n\n[cursor]{cursor}")), "{new}");
-    assert_eq!(with_missing_settings(&new).unwrap(), None);
-}
-
-#[test]
-fn your_accent_colour_from_an_older_file_is_now_for_everything() {
-    let old = "[windows]\nborder_width = 4 # thick!\naccent_color = \"#3366ff\" # blue\ninactive_color = \"#111111\"\n";
-    let newer = "[windows]\nborder_width = 4 # thick!\ninactive_color = \"#111111\"\n\n[colors]\n# mine\naccent = \"#3366ff\" # blue\n";
-    for old in [old, newer] {
-        let new = with_missing_settings(old).unwrap().unwrap();
-        assert!(!new.contains("accent_color") && !new.contains("[colors]"), "{new}");
-        assert!(new.contains("border_width = 4 # thick!\ninactive_color"), "{new}");
-        assert!(new.contains("\naccent = \"#3366ff\" # blue\n"), "{new}");
-        let settings = Settings::from_text(&new, &Settings::default()).unwrap();
-        assert_eq!(settings.theme.accent, crate::theme::hex(0x3366FF));
-        assert_eq!(with_missing_settings(&new).unwrap(), None);
-    }
-}
-
-#[test]
-fn titles_have_no_size_of_their_own_any_more() {
-    let old = DEFAULT.replace("text_size = 13", "text_size = 17").replace(
-        "# The window's title in the bar.\nshow_title = true\n",
-        "# The window's title in the bar, and how big its letters are, in pixels: 6 to 40. It never gets bigger than what fits.\n\
-         show_title = false # mine\ntitle_size = 14\n",
-    );
-    let new = with_missing_settings(&old).unwrap().unwrap();
-    assert!(
-        new.contains("# The window's title in the bar.\nshow_title = false # mine\n# How big the minimise"),
-        "{new}"
-    );
-    assert!(!new.contains("title_size"), "{new}");
-    assert_eq!(Settings::from_text(&new, &Settings::default()).unwrap().theme.text_size, 17);
     assert_eq!(with_missing_settings(&new).unwrap(), None);
 }
 

@@ -1,4 +1,4 @@
-use crate::{Deal, Drawn, Edges, Place, Shape};
+use crate::{Deal, DesktopNumber, Drawn, Edges, Place, Shape};
 
 /// What the world knows about a window.
 pub(crate) struct Window {
@@ -17,8 +17,8 @@ pub(crate) struct Window {
     pub ready: Option<Deal>,
     /// Others waited for its app in vain. They don't wait again until it draws.
     pub late: bool,
-    /// The desktop it's on: 1, 2, 3...
-    pub desktop: u64,
+    /// The one it's on.
+    pub desktop: DesktopNumber,
     /// Its place and size when it floats. It's kept while the window is tiled, maximised or fullscreen.
     pub floats_at: Place,
     /// The edges you pulled last. The opposite ones stay still.

@@ -11,3 +11,9 @@ opt-level = 3
 [profile.dev.package.smithay]
 opt-level = 3
 overflow-checks = false
+
+# These two are on purpose: a folder's main thing has the same name as the folder, like mouse/mouse.rs, and a new world isn't a
+# "default" one. With them off, any warning that's left is a real one.
+[workspace.lints.clippy]
+module_inception = "allow"
+new_without_default = "allow"

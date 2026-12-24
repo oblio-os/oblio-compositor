@@ -1,9 +1,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::{Deal, Place, Shape, World};
+use crate::{Deal, DesktopNumber, Place, Shape, World};
 
 /// The desktop and the place of every tile.
-pub(crate) type TilePlaces = BTreeMap<u64, (u64, Place)>;
+pub(crate) type TilePlaces = BTreeMap<u64, (DesktopNumber, Place)>;
 
 /// Tiles that are about to change. Every app draws at its own pace, so what you see stays as it was until all of them are ready.
 /// Then everything changes in one picture, and you never see a hole, an overlap or a stretched window.

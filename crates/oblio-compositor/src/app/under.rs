@@ -46,11 +46,11 @@ impl Oblio {
         let edges_too = edges_too && !matches!(bar, Some(Over::Bar(_, Some(_))));
 
         for id in self.world.visible() {
-            let (window, owner) = (self.window(id)?, Owner::Window(id));
+            let (window, owner) = (self.windows.get(id)?, Owner::Window(id));
             if let Some(popup) = self.popup_under(&owner, self.window_popups(window)) {
                 return Some(popup);
             }
-            let edges = self.world.edges_at(id, x, y, self.window_settings.resize_area).filter(|_| edges_too);
+            let edges = self.world.edges_at(id, x, y, self.settings.windows.resize_area).filter(|_| edges_too);
             let over = edges.map(|edges| Over::Edge(id, edges)).or(bar.filter(|_| here == Some(id)));
             if over.is_some() || here == Some(id) {
                 // A window is one thing, border and all: a click on it never goes to what's behind it.

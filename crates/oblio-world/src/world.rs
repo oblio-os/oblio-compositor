@@ -2,7 +2,9 @@ use std::{collections::BTreeMap, mem};
 
 use crate::{
     Drawn, Edges, Place, Shape, Sizes, TitleBars,
-    desktop::Desktop,
+    desktop::{Desktop, DesktopNumber},
+    neighbours::Path,
+    tiles::Tiles,
     together::{Change, TilePlaces},
     window::Window,
 };
@@ -18,10 +20,12 @@ pub struct World {
     pub(crate) recent: Vec<u64>,
     /// The minimised windows, the last one at the end. Their dialogs are away too, but only the window they belong to is in here.
     minimised: Vec<u64>,
+    /// The way you're going with the arrows.
+    pub(crate) path: Option<Path>,
     /// The desktop on screen now.
-    pub(crate) desktop: u64,
+    pub(crate) desktop: DesktopNumber,
     /// What each desktop remembers. One that isn't here yet is empty.
-    pub(crate) desktops: BTreeMap<u64, Desktop>,
+    pub(crate) desktops: BTreeMap<DesktopNumber, Desktop>,
     /// The tiles as you see them now.
     pub(crate) tiles_shown: TilePlaces,
     /// What they're changing into, while that's going on.
@@ -43,7 +47,8 @@ impl World {
             next_id: 1,
             recent: Vec::new(),
             minimised: Vec::new(),
-            desktop: 1,
+            path: None,
+            desktop: DesktopNumber(1),
             desktops: BTreeMap::new(),
             tiles_shown: BTreeMap::new(),
             change: None,
@@ -113,7 +118,7 @@ impl World {
     /// we go there.
     pub fn use_window(&mut self, id: u64) {
         if let Some(desktop) = self.desktop_of(id) {
-            self.desktop = desktop;
+            (self.desktop, self.path) = (desktop, None);
             self.recent.retain(|used| *used != id);
             self.recent.push(id);
             let main = self.main_window(id);
@@ -150,23 +155,38 @@ impl World {
     }
 
     /// The desktop on screen now.
-    pub fn desktop(&self) -> u64 {
+    pub fn desktop(&self) -> DesktopNumber {
         self.desktop
     }
 
+    /// How the desktop of this window is divided.
+    pub(crate) fn tiles_of(&self, id: u64) -> Option<&Tiles> {
+        Some(&self.desktops.get(&self.desktop_of(id)?)?.tiles)
+    }
+
+    pub(crate) fn tiles_of_mut(&mut self, id: u64) -> Option<&mut Tiles> {
+        let desktop = self.desktop_of(id)?;
+        Some(&mut self.desktops.get_mut(&desktop)?.tiles)
+    }
+
     /// Show another desktop. Its windows stay as they were.
-    pub fn go_to(&mut self, desktop: u64) {
+    pub fn go_to(&mut self, desktop: DesktopNumber) {
         self.desktop = desktop;
     }
 
     /// The desktop a window is on, if it's open.
-    pub fn desktop_of(&self, id: u64) -> Option<u64> {
+    pub fn desktop_of(&self, id: u64) -> Option<DesktopNumber> {
         self.window(id).map(|window| window.desktop)
     }
 
     /// The windows on this desktop that aren't minimised, the one you used last first.
     pub fn on_screen(&self) -> Vec<u64> {
-        let here = |id: &u64| self.desktop_of(*id) == Some(self.desktop) && !self.is_minimised(*id);
+        self.on_desktop(self.desktop)
+    }
+
+    /// The same for any desktop.
+    pub(crate) fn on_desktop(&self, desktop: DesktopNumber) -> Vec<u64> {
+        let here = |id: &u64| self.desktop_of(*id) == Some(desktop) && !self.is_minimised(*id);
         self.recent.iter().rev().copied().filter(here).collect()
     }
 

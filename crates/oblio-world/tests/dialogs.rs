@@ -1,7 +1,7 @@
 // Dialogs float above the window they belong to, and go where it goes.
 mod common;
 use common::*;
-use oblio_world::{Drawn, Shape, World};
+use oblio_world::{DesktopNumber, Drawn, Shape, World};
 
 /// Desktop 1 tiles new windows, and has two: 1 and 2. Window 2 is in use.
 fn two_tiles() -> World {
@@ -117,10 +117,10 @@ fn a_dialog_goes_away_and_comes_back_with_its_window() {
     world.minimise(1);
     let second = open_dialog(&mut world, 1, (100, 50));
     assert_eq!((world.last_used(), world.on_screen()), (Some(2), vec![2]));
-    world.go_to(2);
+    world.go_to(DesktopNumber(2));
     let third = open_dialog(&mut world, 2, (100, 50));
-    assert_eq!((world.desktop(), world.on_screen()), (2, vec![]));
-    world.go_to(1);
+    assert_eq!((world.desktop(), world.on_screen()), (DesktopNumber(2), vec![]));
+    world.go_to(DesktopNumber(1));
     assert_eq!(world.on_screen(), [third, 2]);
     world.bring_back_last();
     assert_eq!(world.last_used(), Some(second));

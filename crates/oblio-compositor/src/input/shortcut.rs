@@ -1,10 +1,10 @@
-use oblio_world::Side;
+use oblio_world::{DesktopNumber, Side};
 use smithay::input::keyboard::Keysym;
 
 use crate::{app::Oblio, settings::DefaultApp};
 
-/// What you can do with Alt and a key.
-#[derive(Clone, Copy)]
+/// What you can do with our key and another one.
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Shortcut {
     Open(DefaultApp),
     Previous,
@@ -17,6 +17,8 @@ pub enum Shortcut {
     Tiled,
     /// Turn the split between this tile and the one next to it.
     TurnSplit,
+    /// Use the window on that side.
+    Use(Side),
     /// Move this tile to that side.
     Move(Side),
     /// Tiled or floating, for new windows on this desktop.
@@ -24,17 +26,20 @@ pub enum Shortcut {
     /// For the app you're using, and for all of them.
     TitleBar,
     AllTitleBars,
-    GoTo(u64),
+    GoTo(DesktopNumber),
 }
 
 impl Shortcut {
     pub fn from_key(key: Keysym, shift: bool) -> Option<Self> {
-        match key {
-            Keysym::Left if shift => return Some(Self::Move(Side::Left)),
-            Keysym::Right if shift => return Some(Self::Move(Side::Right)),
-            Keysym::Up if shift => return Some(Self::Move(Side::Top)),
-            Keysym::Down if shift => return Some(Self::Move(Side::Bottom)),
-            _ => {}
+        let side = match key {
+            Keysym::Left => Some(Side::Left),
+            Keysym::Right => Some(Side::Right),
+            Keysym::Up => Some(Side::Top),
+            Keysym::Down => Some(Side::Bottom),
+            _ => None,
+        };
+        if let Some(side) = side {
+            return Some(if shift { Self::Move(side) } else { Self::Use(side) });
         }
         let key = key.key_char()?;
         match (key, shift) {
@@ -52,7 +57,7 @@ impl Shortcut {
             ('t', _) => Some(Self::Mode),
             ('b', false) => Some(Self::TitleBar),
             ('b', true) => Some(Self::AllTitleBars),
-            ('1'..='9', _) => key.to_digit(10).map(|desktop| Self::GoTo(desktop.into())),
+            ('1'..='9', _) => key.to_digit(10).map(|desktop| Self::GoTo(DesktopNumber(desktop.into()))),
             _ => None,
         }
     }
@@ -64,6 +69,7 @@ impl Oblio {
         match (shortcut, window) {
             (Shortcut::Open(which), _) => self.open_default(which),
             (Shortcut::Previous, _) => self.world.use_previous(),
+            (Shortcut::Use(side), _) => self.world.use_neighbour(side),
             (Shortcut::BringBackLast, _) => self.world.bring_back_last(),
             (Shortcut::Mode, _) => self.world.switch_mode(),
             (Shortcut::AllTitleBars, _) => self.switch_all_title_bars(),
@@ -90,5 +96,27 @@ impl Oblio {
         }
         self.leave_layers();
         self.world_changed();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shift_makes_it_another_shortcut_or_changes_nothing() {
+        let both = |key| [false, true].map(|shift| Shortcut::from_key(key, shift));
+        assert_eq!(both(Keysym::Left), [Some(Shortcut::Use(Side::Left)), Some(Shortcut::Move(Side::Left))]);
+        assert_eq!(both(Keysym::c), [Some(Shortcut::Minimise), Some(Shortcut::BringBackLast)]);
+        assert_eq!(both(Keysym::b), [Some(Shortcut::TitleBar), Some(Shortcut::AllTitleBars)]);
+        assert_eq!(both(Keysym::_9), [Some(Shortcut::GoTo(DesktopNumber(9))); 2]);
+        assert_eq!(both(Keysym::Return), [Some(Shortcut::Open(DefaultApp::Terminal)); 2]);
+    }
+
+    #[test]
+    fn other_keys_are_for_the_app() {
+        for key in [Keysym::_0, Keysym::z, Keysym::F4, Keysym::Tab, Keysym::Shift_L] {
+            assert_eq!(Shortcut::from_key(key, false), None, "{key:?}");
+        }
     }
 }

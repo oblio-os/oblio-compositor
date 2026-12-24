@@ -1,4 +1,4 @@
-use crate::Edges;
+use crate::{Edges, Side};
 
 /// How much of a window always stays in the room for windows, so you can grab it and pull it back.
 const REACH_WIDTH: i32 = 100;
@@ -49,6 +49,17 @@ impl Place {
 
     pub fn middle(self) -> (i32, i32) {
         (self.x + self.width / 2, self.y + self.height / 2)
+    }
+
+    /// How it looks when you turn everything until this side is on the right. Good for comparing places, not for drawing.
+    pub fn turned(self, side: Side) -> Self {
+        let Self { x, y, width, height } = self;
+        match side {
+            Side::Right => self,
+            Side::Left => Self { x: -(x + width), ..self },
+            Side::Bottom => Self { x: y, y: x, width: height, height: width },
+            Side::Top => Self { x: -(y + height), y: x, width: height, height: width },
+        }
     }
 
     /// The same size, with this point in the middle.

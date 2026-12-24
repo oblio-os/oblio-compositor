@@ -24,7 +24,7 @@ impl Oblio {
     pub fn tell_apps_their_state(&mut self) {
         let (awake, in_use, resizing) = (self.world.awake(), self.in_use(), self.resizing());
         let mut news = false;
-        for window in &mut self.windows {
+        for window in self.windows.iter_mut() {
             let id = window.id;
             if !window.toplevel.is_initial_configure_sent() || window.agreement.is_waiting() {
                 continue;
@@ -46,8 +46,8 @@ impl Oblio {
 
     /// A new window waits for its first state before it draws anything.
     pub(super) fn tell_app_its_first_state(&mut self, surface: &WlSurface) {
-        let (in_use, new) = (self.in_use(), |window: &&mut AppWindow| window.surface() == surface);
-        if let Some(window) = self.windows.iter_mut().find(new)
+        let in_use = self.in_use();
+        if let Some(window) = self.windows.of_mut(surface)
             && !window.toplevel.is_initial_configure_sent()
             && let Some(deal) = self.world.deal(window.id)
         {

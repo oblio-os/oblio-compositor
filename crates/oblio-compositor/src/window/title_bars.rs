@@ -26,7 +26,7 @@ impl Oblio {
             title: window.title(),
             in_use: self.in_use() == Some(id),
             maximised: self.world.frame_shown(id)?.shape == Shape::Maximised,
-            look: self.title_bar_settings,
+            look: self.settings.title_bar_look,
             lit,
         })
     }
@@ -34,7 +34,7 @@ impl Oblio {
     /// The title bar of this window, if this point is on it, and the button there.
     pub fn title_bar_at(&self, id: u64, x: i32, y: i32) -> Option<Over> {
         let bar = self.bar_place(id).filter(|bar| bar.contains(x, y))?;
-        Some(Over::Bar(id, Layout::new(bar.width, bar.height, &self.title_bar_settings).button_at(x - bar.x)))
+        Some(Over::Bar(id, Layout::new(bar.width, bar.height, &self.settings.title_bar_look).button_at(x - bar.x)))
     }
 
     fn bar_place(&self, id: u64) -> Option<Place> {
@@ -43,7 +43,7 @@ impl Oblio {
 
     /// The app told us its name or a new title.
     pub fn learn_about(&mut self, surface: &WlSurface) {
-        if let Some(window) = self.window_of(surface) {
+        if let Some(window) = self.windows.of(surface) {
             let (id, app) = (window.id, window.app());
             self.world.set_app(id, app);
             self.changed = true;

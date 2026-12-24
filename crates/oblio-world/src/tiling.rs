@@ -15,8 +15,7 @@ impl World {
     /// The window shares the tile that this spot is on or nearest to, and gets the half where the spot is. Exactly between two
     /// tiles, it's the one that was there first.
     pub(crate) fn tile_at(&mut self, id: u64, spot: (i32, i32)) {
-        let ours = self.desktop_of(id).and_then(|desktop| self.desktops.get(&desktop));
-        let others = ours.into_iter().flat_map(|desktop| desktop.tiles.oldest_first());
+        let others = self.tiles_of(id).into_iter().flat_map(|tiles| tiles.oldest_first());
         let others = others.filter(|other| *other != id && !self.is_minimised(*other));
         let tiles = others.filter_map(|other| Some((other, self.tile(other)?)));
         let reach = self.reach();
@@ -44,8 +43,7 @@ impl World {
 
     /// Take a window out of the tiles, so that it floats.
     pub(crate) fn untile(&mut self, id: u64) {
-        let desktop = self.desktop_of(id).and_then(|desktop| self.desktops.get_mut(&desktop));
-        desktop.into_iter().for_each(|desktop| desktop.tiles.remove(id));
+        self.tiles_of_mut(id).into_iter().for_each(|tiles| tiles.remove(id));
         if let Some(window) = self.window_mut(id) {
             (window.tiled, window.pulled) = (false, Edges::default());
         }
@@ -64,14 +62,12 @@ impl World {
             Side::Top => (middle.0, tile.y - past),
             Side::Bottom => (middle.0, tile.y + tile.height + past),
         };
-        let desktop = self.desktop_of(id).and_then(|desktop| self.desktops.get(&desktop));
-        let partner = desktop.and_then(|desktop| desktop.tiles.partner(id, &windows));
+        let partner = self.tiles_of(id).and_then(|tiles| tiles.partner(id, &windows));
         self.untile(id);
         match partner {
             // Towards the one window it shares a tile with, it goes to the other side of that.
             Some((other, there)) if there == side => {
-                let side_by_side = matches!(side, Side::Left | Side::Right);
-                self.put_tile(id, Some(other), side_by_side, matches!(side, Side::Left | Side::Top));
+                self.put_tile(id, Some(other), side.is_sideways(), matches!(side, Side::Left | Side::Top));
             }
             _ => self.tile_at(id, spot),
         }
@@ -81,9 +77,9 @@ impl World {
     pub fn turn_split(&mut self, id: u64) {
         let windows = self.tiled_with(id);
         if self.shape(id) == Shape::Tiled
-            && let Some(desktop) = self.desktop_of(id).and_then(|desktop| self.desktops.get_mut(&desktop))
+            && let Some(tiles) = self.tiles_of_mut(id)
         {
-            desktop.tiles.turn(id, &windows);
+            tiles.turn(id, &windows);
         }
     }
 

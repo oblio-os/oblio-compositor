@@ -46,7 +46,7 @@ impl Together {
 impl Oblio {
     /// An app has a new picture for its window, and nobody has seen it yet. This is where it can be held back.
     pub fn window_draws(&mut self, surface: &WlSurface) {
-        let Some(window) = self.window_of_mut(surface) else { return };
+        let Some(window) = self.windows.of_mut(surface) else { return };
         let (id, deal) = (window.id, window.agreement.picture_comes());
         let new = with_states(surface, |states| {
             let mut said = states.cached_state.get::<SurfaceAttributes>();
@@ -105,7 +105,7 @@ impl Oblio {
                     let display = self.wayland.display.clone();
                     self.client_compositor_state(&client).blocker_cleared(self, &display);
                 }
-            } else if let Some(window) = self.windows.iter_mut().find(|known| known.id == window) {
+            } else if let Some(window) = self.windows.get_mut(window) {
                 window.agreement.keep_picture_for(deal);
                 if self.world.learn(window.id, window.needs(), window.drawn()) {
                     self.look_again();

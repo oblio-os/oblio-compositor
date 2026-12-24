@@ -1,5 +1,5 @@
 /// What you can choose an app for.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum DefaultApp {
     Terminal,
     Files,

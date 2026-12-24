@@ -66,7 +66,7 @@ impl World {
             edges,
             from: self.shown(id)?,
             mouse,
-            tiles: self.neighbours(id),
+            tiles: self.sharing_the_room(id),
             rearranged: self.rearranged(id),
         })
     }
@@ -91,7 +91,7 @@ impl World {
                 Grip::Window { .. } => shape == Shape::Normal,
                 Grip::Fixed { shape: grabbed, .. } => shape == *grabbed,
                 Grip::Edges { tiles, rearranged, .. } => {
-                    !shape.covers() && self.neighbours(id) == *tiles && self.rearranged(id) == *rearranged
+                    !shape.covers() && self.sharing_the_room(id) == *tiles && self.rearranged(id) == *rearranged
                 }
             }
     }
@@ -131,14 +131,14 @@ impl World {
         }
     }
 
-    fn neighbours(&self, id: u64) -> Vec<u64> {
+    /// The tiles that the room is divided between, this one too. None for a window that isn't one.
+    fn sharing_the_room(&self, id: u64) -> Vec<u64> {
         if self.shape(id) == Shape::Tiled { self.tiled_with(id) } else { Vec::new() }
     }
 
     /// How many times a tile was turned or taken out on this window's desktop. For a floating window that doesn't matter.
     fn rearranged(&self, id: u64) -> u32 {
-        let desktop = self.desktop_of(id).filter(|_| self.shape(id) == Shape::Tiled);
-        desktop.and_then(|desktop| self.desktops.get(&desktop)).map_or(0, |desktop| desktop.tiles.rearranged())
+        self.tiles_of(id).filter(|_| self.shape(id) == Shape::Tiled).map_or(0, |tiles| tiles.rearranged())
     }
 
     /// This spot of the window is under the mouse.
@@ -187,8 +187,7 @@ impl World {
     fn pull_tile(&mut self, id: u64, from: Place, edges: Edges, by: (i32, i32), tiles: &[u64]) {
         let smallest: BTreeMap<u64, (i32, i32)> = tiles.iter().map(|id| (*id, self.smallest(*id))).collect();
         let space = self.tiled_space(tiles);
-        let desktop = self.desktop_of(id).and_then(|desktop| self.desktops.get_mut(&desktop));
-        let Some(desktop) = desktop else { return };
+        let Some(all) = self.tiles_of_mut(id) else { return };
         let (x, y) = (from.x + by.0, from.y + by.1);
         for (pulled, sideways, far, to) in [
             (edges.left, true, false, x),
@@ -197,7 +196,7 @@ impl World {
             (edges.bottom, false, true, y + from.height),
         ] {
             if pulled {
-                desktop.tiles.pull(Pull { window: id, sideways, far, to }, space, &smallest);
+                all.pull(Pull { window: id, sideways, far, to }, space, &smallest);
             }
         }
     }

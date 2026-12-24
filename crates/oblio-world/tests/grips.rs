@@ -2,7 +2,7 @@
 
 mod common;
 use common::*;
-use oblio_world::{Grip, Shape, World};
+use oblio_world::{DesktopNumber, Grip, Shape, World};
 
 type Change = fn(&mut World);
 
@@ -17,13 +17,13 @@ fn holding_a_window() -> (World, Grip) {
 
 #[test]
 fn a_window_you_cant_see_any_more_is_out_of_your_hand() {
-    let hide: [Change; 3] = [|world| world.go_to(2), |world| world.minimise(1), |world| world.close(1)];
+    let hide: [Change; 3] = [|world| world.go_to(DesktopNumber(2)), |world| world.minimise(1), |world| world.close(1)];
     for hide in hide {
         let (mut world, grip) = holding_a_window();
         let before = world.place(1);
         hide(&mut world);
         assert_eq!(world.drag(grip, (900.0, 500.0)), None);
-        world.go_to(1);
+        world.go_to(DesktopNumber(1));
         assert!(world.place(1) == before || world.place(1).is_none());
     }
 }

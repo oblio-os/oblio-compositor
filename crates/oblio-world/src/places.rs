@@ -91,8 +91,7 @@ impl World {
 
     /// Where a window is when it's tiled.
     pub(crate) fn tile(&self, id: u64) -> Option<Place> {
-        let tiles = &self.desktops.get(&self.desktop_of(id)?)?.tiles;
-        tiles.place(id, self.tiled_space(&self.tiled_with(id)))
+        self.tiles_of(id)?.place(id, self.tiled_space(&self.tiled_with(id)))
     }
 
     /// Where the tiles are, all together.
@@ -176,9 +175,9 @@ impl World {
         let Some(window) = self.window(id).filter(|window| window.drawn_shape() == Some(window.shape())) else {
             return Edges::default();
         };
-        match (window.shape(), self.desktops.get(&window.desktop)) {
+        match (window.shape(), self.tiles_of(id)) {
             (Shape::Normal, _) => Edges::ALL,
-            (Shape::Tiled, Some(desktop)) => desktop.tiles.shared_edges(id, &self.tiled_with(id)),
+            (Shape::Tiled, Some(tiles)) => tiles.shared_edges(id, &self.tiled_with(id)),
             _ => Edges::default(),
         }
     }

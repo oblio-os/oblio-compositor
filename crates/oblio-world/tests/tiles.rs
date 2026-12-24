@@ -1,6 +1,6 @@
 mod common;
 use common::*;
-use oblio_world::{Drawn, Edges, Grip, Keeps, Margin, Panel, Place, Shape, Side, World};
+use oblio_world::{DesktopNumber, Drawn, Edges, Grip, Keeps, Margin, Panel, Place, Shape, Side, World};
 
 /// A desktop that tiles new windows, with this many windows. The last one is in use.
 fn tiled(windows: u64) -> World {
@@ -122,7 +122,7 @@ fn a_new_mode_is_only_for_new_windows() {
 
     // And each desktop has its own.
     world.switch_mode();
-    world.go_to(2);
+    world.go_to(DesktopNumber(2));
     open(&mut world);
     assert_eq!(world.shape(4), Shape::Normal);
 }
@@ -379,7 +379,7 @@ fn a_tile_that_you_lift_hangs_around_the_mouse_and_lands_under_it() {
 #[test]
 fn a_lifted_tile_never_stays_behind_floating() {
     let away: [fn(&mut World); 4] = [
-        |world| world.go_to(2),
+        |world| world.go_to(DesktopNumber(2)),
         |world| world.minimise(1),
         |world| world.maximise(1, true),
         |world| world.switch_tiled(1),
@@ -389,7 +389,7 @@ fn a_lifted_tile_never_stays_behind_floating() {
         let grip = lift(&mut world, 1, (900.0, 300.0));
         away(&mut world);
         assert_eq!(world.drag(grip, (900.0, 310.0)), None);
-        world.go_to(1);
+        world.go_to(DesktopNumber(1));
         world.bring_back_last();
         world.maximise(1, false);
         draw(&mut world);

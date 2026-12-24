@@ -22,7 +22,7 @@ impl Oblio {
         let popups = front.iter().chain(&back).flat_map(|layer| self.layer_popups(layer));
         Scene {
             front: popups.chain(front.iter().map(drawing)).collect(),
-            windows: self.world.visible().into_iter().filter_map(|id| self.picture(self.window(id)?)).collect(),
+            windows: self.world.visible().into_iter().filter_map(|id| self.picture(self.windows.get(id)?)).collect(),
             leaving: self.world.leaving(),
             back: back.iter().map(drawing).collect(),
         }
@@ -31,14 +31,14 @@ impl Oblio {
     /// Until the app has drawn something, there's nothing to put a border around.
     fn picture(&self, window: &AppWindow) -> Option<Picture> {
         let (place, frame) = (self.world.shown(window.id)?, self.world.frame_shown(window.id)?);
-        let look = &self.window_settings;
+        let look = &self.settings.windows;
         let in_use = self.in_use() == Some(window.id);
         let border = Border {
             outer: place,
             inner: frame.inside(place),
             // Nothing to round in the corners of the screen.
             radius: if frame.shape == Shape::Fullscreen { 0 } else { look.corner_radius },
-            color: if in_use { self.theme.accent } else { look.inactive_color },
+            color: if in_use { self.settings.theme.accent } else { look.inactive_color },
         };
         Some(Picture {
             window: window.id,
@@ -60,7 +60,7 @@ impl Oblio {
         let with_popups = |(surface, popups): (WlSurface, Vec<Drawing>)| {
             popups.into_iter().map(|popup| popup.surface).chain([surface])
         };
-        let windows = self.world.awake().into_iter().filter_map(|id| self.window(id));
+        let windows = self.world.awake().into_iter().filter_map(|id| self.windows.get(id));
         layers.chain(windows.map(of_window)).flat_map(with_popups).collect()
     }
 

@@ -52,10 +52,6 @@ impl Cursors {
         Self { settings, themes, loaded: HashMap::new(), start: Instant::now() }
     }
 
-    pub fn settings(&self) -> &CursorSettings {
-        &self.settings
-    }
-
     /// What it looks like now, and for how long if it moves. A cursor that no theme has is an arrow, and without any theme
     /// there's nothing.
     pub fn image(&mut self, icon: CursorIcon) -> Option<(CursorImage, Option<Duration>)> {

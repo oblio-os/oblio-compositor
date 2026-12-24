@@ -26,7 +26,7 @@ impl Oblio {
         if self.layers.find(&root).is_some() {
             return Some(Owner::Layer(root));
         }
-        self.window_of(&root).map(|window| Owner::Window(window.id))
+        self.windows.of(&root).map(|window| Owner::Window(window.id))
     }
 
     /// Does this belong to something that you can't see now?

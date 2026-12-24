@@ -6,7 +6,7 @@ use crate::{app::Oblio, settings::DefaultApp};
 impl Oblio {
     /// Open the app that you chose for this in the settings.
     pub fn open_default(&self, which: DefaultApp) {
-        let id = self.default_apps.id(which);
+        let id = self.settings.default_apps.id(which);
         if let Err(error) = desktop_file::command(id).and_then(|command| self.start(command)) {
             eprintln!("can't open {id}: {error}");
         }

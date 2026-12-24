@@ -1,6 +1,6 @@
 mod common;
 use common::*;
-use oblio_world::World;
+use oblio_world::{DesktopNumber, World};
 
 /// A world with three windows, opened in this order: 1, 2, 3.
 fn three_windows() -> World {
@@ -16,7 +16,7 @@ fn closing_a_window_removes_only_that_one_and_its_number_is_never_used_again() {
     let mut world = three_windows();
     world.close(3);
     world.close(99);
-    assert_eq!([1, 2, 3].map(|id| world.desktop_of(id)), [Some(1), Some(1), None]);
+    assert_eq!([1, 2, 3].map(|id| world.desktop_of(id)), [Some(DesktopNumber(1)), Some(DesktopNumber(1)), None]);
     assert_eq!(open_undrawn(&mut world, MIDDLE), 4);
 }
 

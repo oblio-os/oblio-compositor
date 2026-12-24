@@ -77,7 +77,7 @@ impl XdgShellHandler for Oblio {
     /// The app got our message, so it may get the next one.
     fn ack_configure(&mut self, surface: WlSurface, message: Configure) {
         if let Configure::Toplevel(message) = message
-            && let Some(window) = self.window_of_mut(&surface)
+            && let Some(window) = self.windows.of_mut(&surface)
         {
             window.agreement.answered(message.serial);
         }
@@ -103,13 +103,13 @@ delegate_xdg_shell!(Oblio);
 impl Oblio {
     /// The window's number, but only while you really hold a mouse button on it. An app can't drag things by itself.
     fn held(&self, window: &ToplevelSurface, serial: Serial) -> Option<u64> {
-        let id = self.window_of(window.wl_surface())?.id;
+        let id = self.windows.of(window.wl_surface())?.id;
         self.wayland.pointer.has_grab(serial).then_some(id)
     }
 
     /// The app asks to change the shape of its window.
     fn app_wants(&mut self, window: &ToplevelSurface, change: impl Fn(&mut World, u64)) {
-        if let Some(window) = self.window_of_mut(window.wl_surface()) {
+        if let Some(window) = self.windows.of_mut(window.wl_surface()) {
             window.wants_answer = true;
             let id = window.id;
             change(&mut self.world, id);

@@ -47,9 +47,9 @@ impl Oblio {
     /// A click uses the window it's on. After that it's ours, or the app's.
     fn pressed(&mut self, button: u32, click: Serial) {
         let Under { owner, over, part } = self.under_mouse(true);
-        let alt = self.wayland.keyboard.modifier_state().alt;
+        let ours = self.holds_our_key();
         // With a menu open, only its own app hears of a click. Any other click closes it first, and then does what it always does.
-        if self.popups.menu_of().is_some() && (alt || part.is_none() || owner.as_ref() != self.popups.menu_of()) {
+        if self.popups.menu_of().is_some() && (ours || part.is_none() || owner.as_ref() != self.popups.menu_of()) {
             self.close_menu();
         }
         let id = match owner {
@@ -63,9 +63,9 @@ impl Oblio {
 
         let (mouse, window) = (self.mouse.at.into(), |grip: Option<Grip>| grip.map(Held::Window));
         let held = match (button, over) {
-            (LEFT, _) if alt => window(self.world.grab(id, mouse)),
+            (LEFT, _) if ours => window(self.world.grab(id, mouse)),
             (LEFT | RIGHT, Over::Edge(_, edges)) => window(self.world.grab_edges(id, edges, mouse)),
-            (RIGHT, _) if alt => window(self.world.grab_nearest_edges(id, mouse)),
+            (RIGHT, _) if ours => window(self.world.grab_nearest_edges(id, mouse)),
             (LEFT, Over::Bar(_, Some(button))) => Some(Held::Button(id, button)),
             (LEFT, Over::Bar(_, None)) if self.mouse.is_double_click(self.time) => {
                 self.world.switch_maximised(id);

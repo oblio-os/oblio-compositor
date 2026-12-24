@@ -16,10 +16,9 @@ use crate::{
     mouse::{Cursors, Mouse},
     popup::Popups,
     screen::Screen,
-    settings::{self, CursorSettings, DefaultApps, Settings, TitleBarSettings, WindowSettings},
-    theme::Theme,
+    settings::{self, CursorSettings, Settings},
     wayland::Wayland,
-    window::{AppWindow, Together},
+    window::{AppWindow, Together, Windows},
 };
 
 /// At most 250 pictures a second.
@@ -29,11 +28,9 @@ const BETWEEN_PICTURES: Duration = Duration::from_millis(4);
 pub struct Oblio {
     /// Decides: which windows there are, on which desktop, and which one is in use.
     pub world: World,
-    pub theme: Theme,
-    pub window_settings: WindowSettings,
-    pub title_bar_settings: TitleBarSettings,
-    /// The real window behind each number in the world.
-    pub windows: Vec<AppWindow>,
+    /// What the settings file says. The world has the sizes and the title bars too, because it decides with them.
+    pub settings: Settings,
+    pub windows: Windows,
     pub together: Together,
     /// What we need to talk to apps.
     pub wayland: Wayland,
@@ -46,8 +43,6 @@ pub struct Oblio {
     pub time: u32,
     /// Our own window was closed.
     pub closed: bool,
-    /// Which app opens your files, web pages and so on.
-    pub default_apps: DefaultApps,
     /// The name apps use to find us, like "wayland-2".
     pub socket: String,
 }
@@ -56,10 +51,8 @@ impl Oblio {
     fn new(display: &DisplayHandle, socket: String) -> Result<Self, Box<dyn Error>> {
         Ok(Self {
             world: World::new(),
-            theme: Theme::default(),
-            window_settings: WindowSettings::default(),
-            title_bar_settings: TitleBarSettings::default(),
-            windows: Vec::new(),
+            settings: Settings::default(),
+            windows: Windows::default(),
             together: Together::default(),
             wayland: Wayland::new(display)?,
             mouse: Mouse::new(Cursors::new(CursorSettings::default())),
@@ -68,7 +61,6 @@ impl Oblio {
             changed: true,
             time: 0,
             closed: false,
-            default_apps: DefaultApps::default(),
             socket,
         })
     }
@@ -126,7 +118,7 @@ impl Oblio {
                 oblio.changed = false;
                 oblio.tell_apps_their_state();
                 oblio.tell_layers_their_size();
-                screen.draw(size, &oblio.theme, &oblio.scene(), &cursor)?;
+                screen.draw(size, &oblio.settings.theme, &oblio.scene(), &cursor)?;
                 oblio.tell_apps_drawn(start.elapsed());
             }
             display.flush_clients()?;
@@ -136,27 +128,16 @@ impl Oblio {
 
     /// The settings file is new or changed. With a mistake in it, everything stays as it was.
     pub fn read_settings(&mut self) {
-        let now = Settings {
-            theme: self.theme.clone(),
-            sizes: self.world.sizes,
-            window_settings: self.window_settings.clone(),
-            title_bars: self.world.title_bars.clone(),
-            title_bar_settings: self.title_bar_settings,
-            default_apps: self.default_apps.clone(),
-            cursor: self.mouse.cursors.settings().clone(),
-        };
+        // You can switch title bars with a key too, and then the world knows better.
+        let now = Settings { title_bars: self.world.title_bars.clone(), ..self.settings.clone() };
         match settings::read(&now) {
             Ok(new) if new == now => {}
             Ok(new) => {
-                self.theme = new.theme;
-                self.world.sizes = new.sizes;
-                self.window_settings = new.window_settings;
-                self.world.title_bars = new.title_bars;
-                self.title_bar_settings = new.title_bar_settings;
-                self.default_apps = new.default_apps;
+                (self.world.sizes, self.world.title_bars) = (new.sizes, new.title_bars.clone());
                 if new.cursor != now.cursor {
-                    self.mouse.cursors = Cursors::new(new.cursor);
+                    self.mouse.cursors = Cursors::new(new.cursor.clone());
                 }
+                self.settings = new;
                 self.world_changed();
             }
             Err(error) => eprintln!("settings: {error}"),
@@ -177,7 +158,8 @@ impl Oblio {
             return self.close_menu();
         }
         let typing = self.keyboard_layer().map(Layer::surface);
-        let typing = typing.or_else(|| self.in_use().and_then(|id| self.window(id)).map(AppWindow::surface)).cloned();
+        let typing =
+            typing.or_else(|| self.in_use().and_then(|id| self.windows.get(id)).map(AppWindow::surface)).cloned();
         let keyboard = self.wayland.keyboard.clone();
         keyboard.set_focus(self, typing, SERIAL_COUNTER.next_serial());
         self.tell_pointer();

@@ -9,3 +9,4 @@ mod windows;
 
 pub use app_window::AppWindow;
 pub use together::Together;
+pub use windows::Windows;
