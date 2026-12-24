@@ -12,7 +12,7 @@ use smithay::{
     utils::{Physical, SERIAL_COUNTER, Size},
 };
 
-use super::{Door, wake};
+use super::{Door, memory::Memory, wake};
 use crate::{
     host::{Host, Terminals},
     input::DirectionGuide,
@@ -32,6 +32,8 @@ const BETWEEN_PICTURES: Duration = Duration::from_millis(4);
 pub struct Oblio {
     /// Decides: which windows there are, on which desktop, and which one is in use.
     pub world: World,
+    /// The world for after a restart.
+    pub memory: Memory,
     /// What the settings file says. The world has the sizes and the title bars too, because it decides with them.
     pub settings: Settings,
     pub windows: Windows,
@@ -56,8 +58,10 @@ pub struct Oblio {
 
 impl Oblio {
     fn new(display: &DisplayHandle, socket: String, terminals: Terminals) -> Result<Self, Box<dyn Error>> {
+        let memory = Memory::of(&socket)?;
         Ok(Self {
-            world: World::new(),
+            world: memory.world(),
+            memory,
             settings: Settings::default(),
             windows: Windows::default(),
             together: Together::default(),
@@ -96,11 +100,14 @@ impl Oblio {
         let mut drawn = Instant::now();
         while !oblio.closed {
             // Something to draw: sleep until it's time for the next picture. Nothing to draw: until something happens, a cursor
-            // that moves looks different, the direction guide comes, or an app takes too long.
-            let next_look = [oblio.mouse.next_look, oblio.direction_guide.comes_at(), oblio.together.time_is_up()]
-                .into_iter()
-                .flatten()
-                .min();
+            // that moves looks different, the direction guide comes, or an app takes too long, or has to come back.
+            let next_look = [
+                oblio.mouse.next_look,
+                oblio.direction_guide.comes_at(),
+                oblio.together.time_is_up(),
+                oblio.next_look_for_apps(),
+            ];
+            let next_look = next_look.into_iter().flatten().min();
             let until_then = next_look.map(|at| at.saturating_duration_since(Instant::now()));
             let wait = match (screen.is_ready(), oblio.changed) {
                 // We hear it when it is. Until then there's no use for a new picture.
@@ -111,6 +118,7 @@ impl Oblio {
             events.dispatch(wait, &mut oblio)?;
             oblio.changed |= next_look.is_some_and(|at| at <= Instant::now());
             display.dispatch_clients(&mut oblio)?;
+            oblio.stop_waiting_for_apps();
 
             if oblio.changed && screen.is_ready() && drawn.elapsed() >= BETWEEN_PICTURES {
                 drawn = Instant::now();
@@ -133,6 +141,7 @@ impl Oblio {
                 oblio.tell_layers_their_size();
                 screen.draw(size, &oblio.settings.theme, &oblio.scene(), &cursor)?;
                 oblio.tell_apps_drawn(start.elapsed());
+                oblio.remember();
             }
             display.flush_clients()?;
         }

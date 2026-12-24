@@ -37,7 +37,7 @@ pub fn open_at(world: &mut World, mouse: (f64, f64)) -> u64 {
 
 /// A window that opens, but its app hasn't drawn anything yet.
 pub fn open_undrawn(world: &mut World, mouse: (f64, f64)) -> u64 {
-    let id = world.create();
+    let id = world.create(1);
     world.open(id, mouse, false);
     id
 }

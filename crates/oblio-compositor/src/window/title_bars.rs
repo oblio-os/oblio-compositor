@@ -44,8 +44,9 @@ impl Oblio {
     /// The app told us its name or a new title.
     pub fn learn_about(&mut self, surface: &WlSurface) {
         if let Some(window) = self.windows.of(surface) {
-            let (id, app) = (window.id, window.app());
+            let (id, app, title) = (window.id, window.app(), window.title());
             self.world.set_app(id, app);
+            self.world.set_title(id, title);
             self.changed = true;
         }
     }

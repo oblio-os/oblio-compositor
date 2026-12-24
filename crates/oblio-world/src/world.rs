@@ -1,5 +1,7 @@
 use std::{collections::BTreeMap, mem};
 
+use serde::{Deserialize, Serialize};
+
 use crate::{
     Drawn, Edges, Place, Shape, Sizes, TitleBars,
     desktop::{Desktop, DesktopNumber},
@@ -11,8 +13,13 @@ use crate::{
 
 /// Everything the desktop is made of. You ask it something, or tell it what happened. A window number that isn't open does
 /// nothing.
+///
+/// It can be written down and read again, for after a restart. What's skipped, we hear again anyway.
+#[derive(Serialize, Deserialize)]
 pub struct World {
+    #[serde(skip)]
     pub sizes: Sizes,
+    #[serde(skip)]
     pub title_bars: TitleBars,
     windows: Vec<Window>,
     next_id: u64,
@@ -21,18 +28,23 @@ pub struct World {
     /// The minimised windows, the last one at the end. Their dialogs are away too, but only the window they belong to is in here.
     minimised: Vec<u64>,
     /// The way you're going with the arrows.
+    #[serde(skip)]
     pub(crate) path: Option<Path>,
     /// The desktop on screen now.
     pub(crate) desktop: DesktopNumber,
     /// What each desktop remembers. One that isn't here yet is empty.
     pub(crate) desktops: BTreeMap<DesktopNumber, Desktop>,
     /// The tiles as you see them now.
+    #[serde(skip)]
     pub(crate) tiles_shown: TilePlaces,
     /// What they're changing into, while that's going on.
+    #[serde(skip)]
     pub(crate) change: Option<Change>,
     /// The width and height of the screen.
+    #[serde(skip)]
     pub(crate) screen: (i32, i32),
     /// The part of it that panels leave for windows.
+    #[serde(skip)]
     pub(crate) window_space: Place,
 }
 
@@ -58,12 +70,14 @@ impl World {
     }
 
     /// An app is making a window. You get its number, but it isn't anywhere yet: first the app says what kind of window it is.
-    pub fn create(&mut self) -> u64 {
+    pub fn create(&mut self, process: i32) -> u64 {
         let id = self.next_id;
         self.next_id += 1;
         self.windows.push(Window {
             id,
+            process,
             app: String::new(),
+            title: String::new(),
             owner: None,
             // Until the app lets us draw the bar, we take it that it draws its own.
             draws_its_own_bar: true,
@@ -71,6 +85,7 @@ impl World {
             drawn: None,
             ready: None,
             late: false,
+            returning: None,
             desktop: self.desktop,
             floats_at: Place::default(),
             pulled: Edges::default(),
@@ -83,11 +98,16 @@ impl World {
 
     /// Now the window opens. A normal one comes on this desktop, where the mouse is, tiled or floating: whichever this desktop does
     /// with new windows. A dialog always floats, over the window it belongs to. One that can't change its size floats too.
-    pub fn open(&mut self, id: u64, mouse: (f64, f64), fixed_size: bool) {
+    ///
+    /// Returns its number from now on. After a restart, a window that was there before gets its old number back, and its place.
+    pub fn open(&mut self, id: u64, mouse: (f64, f64), fixed_size: bool) -> u64 {
         let mouse = (mouse.0.round() as i32, mouse.1.round() as i32);
         let Some(owner) = self.window(id).filter(|_| !self.recent.contains(&id)).map(|window| window.owner) else {
-            return;
+            return id;
         };
+        if let Some(old) = self.welcome_back(id) {
+            return old;
+        }
         let desktop = owner.and_then(|owner| self.desktop_of(owner)).unwrap_or(self.desktop);
         let place = self.new_place(mouse);
         let place = self.place_over_owner(id, place).unwrap_or(place);
@@ -101,6 +121,7 @@ impl World {
         // When its owner is minimised or on another desktop, a dialog waits there with it.
         self.recent.push(id);
         self.make_way(desktop);
+        id
     }
 
     /// A window is gone.
@@ -108,8 +129,8 @@ impl World {
         self.desktops.values_mut().for_each(|desktop| desktop.tiles.remove(id));
         // Its dialogs belong to the next one up.
         let owner = self.window(id).and_then(|window| window.owner);
-        self.windows.iter_mut().filter(|window| window.owner == Some(id)).for_each(|dialog| dialog.owner = owner);
-        self.windows.retain(|window| window.id != id);
+        self.dialogs_of_mut(id).for_each(|dialog| dialog.owner = owner);
+        self.take(id);
         self.recent.retain(|used| *used != id);
         self.minimised.retain(|away| *away != id);
     }
@@ -143,10 +164,12 @@ impl World {
 
     /// Bring back the window that was minimised last. If it's on another desktop, we go there.
     pub fn bring_back_last(&mut self) {
-        let Some(main) = self.minimised.last() else { return };
         // Its dialog, if you used that last.
-        if let Some(id) = self.recent.iter().rev().find(|id| self.main_window(**id) == *main) {
-            self.use_window(*id);
+        let last_of = |main: &u64| {
+            self.recent.iter().rev().find(|id| self.main_window(**id) == *main && !self.is_awaited(**id)).copied()
+        };
+        if let Some(id) = self.minimised.iter().rev().find_map(last_of) {
+            self.use_window(id);
         }
     }
 
@@ -186,7 +209,7 @@ impl World {
 
     /// The same for any desktop.
     pub(crate) fn on_desktop(&self, desktop: DesktopNumber) -> Vec<u64> {
-        let here = |id: &u64| self.desktop_of(*id) == Some(desktop) && !self.is_minimised(*id);
+        let here = |id: &u64| self.desktop_of(*id) == Some(desktop) && !self.is_minimised(*id) && !self.is_awaited(*id);
         self.recent.iter().rev().copied().filter(here).collect()
     }
 
@@ -236,6 +259,12 @@ impl World {
         }
     }
 
+    pub fn set_title(&mut self, id: u64, title: String) {
+        if let Some(window) = self.window_mut(id) {
+            window.title = title;
+        }
+    }
+
     pub fn draws_its_own_bar(&mut self, id: u64, its_own: bool) {
         if let Some(window) = self.window_mut(id) {
             window.draws_its_own_bar = its_own;
@@ -248,14 +277,18 @@ impl World {
         let space = self.window_space;
         let Some(window) = self.window_mut(id) else { return false };
         // Its first picture can have another size than we thought. Then it's still around the same middle, and never bigger than
-        // the space for windows, or you couldn't reach its buttons.
+        // the space for windows, or you couldn't reach its buttons. One that comes back has its place already.
         if let (None, Some(Drawn { deal, size })) = (window.drawn, drawn)
+            && window.returning.is_none()
             && deal.frame.shape == Shape::Normal
         {
             let (width, height) = deal.frame.around(size);
             let (width, height) = (width.min(space.width), height.min(space.height));
             let middle = window.floats_at.middle();
             window.floats_at = Place { width, height, ..window.floats_at }.around(middle).within(space);
+        }
+        if drawn.is_some() {
+            window.returning = None;
         }
         let before = (mem::replace(&mut window.needs, needs), mem::replace(&mut window.drawn, drawn));
         before != (needs, drawn)
@@ -286,6 +319,15 @@ impl World {
 
     pub(crate) fn window(&self, id: u64) -> Option<&Window> {
         self.windows.iter().find(|window| window.id == id)
+    }
+
+    pub(crate) fn take(&mut self, id: u64) -> Option<Window> {
+        let at = self.windows.iter().position(|window| window.id == id)?;
+        Some(self.windows.remove(at))
+    }
+
+    pub(crate) fn dialogs_of_mut(&mut self, id: u64) -> impl Iterator<Item = &mut Window> {
+        self.windows.iter_mut().filter(move |window| window.owner == Some(id))
     }
 
     pub(crate) fn window_mut(&mut self, id: u64) -> Option<&mut Window> {

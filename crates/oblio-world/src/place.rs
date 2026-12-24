@@ -1,3 +1,5 @@
+use serde::{Deserialize, Serialize};
+
 use crate::{Edges, Side};
 
 /// How much of a window always stays in the room for windows, so you can grab it and pull it back.
@@ -8,7 +10,7 @@ const REACH_HEIGHT: i32 = 40;
 const CORNER: i32 = 30;
 
 /// Where a window is and how big, in pixels, with its border and title bar. x and y are its top left corner.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Place {
     pub x: i32,
     pub y: i32,

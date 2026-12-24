@@ -1,6 +1,8 @@
+use serde::{Deserialize, Serialize};
+
 /// Some edges of something: the ones of a window you pull, or the ones of the screen a panel sticks to. Two next to each other are
 /// a corner.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Edges {
     pub left: bool,
     pub right: bool,

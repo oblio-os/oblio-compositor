@@ -3,6 +3,7 @@
 
 mod app;
 mod door;
+mod memory;
 mod owner;
 mod pictures;
 mod under;

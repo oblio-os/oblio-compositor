@@ -1,5 +1,5 @@
 use smithay::{
-    reexports::wayland_server::protocol::wl_surface::WlSurface,
+    reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface},
     wayland::{compositor::add_pre_commit_hook, shell::xdg::ToplevelSurface},
 };
 
@@ -45,11 +45,16 @@ impl Oblio {
     /// An app is making a window. It opens when the app has said what kind of window it is, and asks what it should look like.
     pub fn new_window(&mut self, toplevel: ToplevelSurface) {
         add_pre_commit_hook::<Self, _>(toplevel.wl_surface(), |oblio, _, surface| oblio.window_draws(surface));
-        self.windows.all.push(AppWindow::new(self.world.create(), toplevel));
+        let client = toplevel.wl_surface().client();
+        // 0 is never an app.
+        let process =
+            client.and_then(|client| client.get_credentials(&self.wayland.display).ok()).map_or(0, |app| app.pid);
+        self.windows.all.push(AppWindow::new(self.world.create(process), toplevel));
     }
 
     fn open_window(&mut self, id: u64, fixed_size: bool) {
-        self.world.open(id, self.mouse.at.into(), fixed_size);
+        let number = self.world.open(id, self.mouse.at.into(), fixed_size);
+        self.windows.get_mut(id).into_iter().for_each(|window| window.id = number);
         self.leave_layers();
         self.world_changed();
     }

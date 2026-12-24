@@ -119,7 +119,8 @@ impl World {
         if let Some(deal) = self.change.as_ref().and_then(|change| change.deals.get(&id)) {
             return Some(*deal);
         }
-        let window = self.window(id)?;
+        // One without an app has nobody to draw it.
+        let window = self.window(id).filter(|_| !self.is_awaited(id))?;
         let frame = self.frame(window);
         let room = frame.room(self.place(id)?, window.needs);
         Some(Deal { frame, room: (room.width, room.height) })

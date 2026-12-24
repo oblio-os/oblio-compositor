@@ -1,10 +1,12 @@
 use std::{collections::BTreeMap, mem};
 
+use serde::{Deserialize, Serialize};
+
 use crate::{Edges, Place, Side};
 
 /// How the tiled windows of a desktop divide the room between them. A window keeps its tile while it takes no room, like when
 /// it's minimised. So it comes back to the same spot.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Serialize, Deserialize)]
 pub(crate) struct Tiles {
     all: Option<Tile>,
     /// The windows in it, the one that has been a tile the longest first.
@@ -13,7 +15,7 @@ pub(crate) struct Tiles {
     rearranged: u32,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Serialize, Deserialize)]
 enum Tile {
     Window(u64),
     /// Two tiles next to each other, or one above the other. That only changes when you turn them.

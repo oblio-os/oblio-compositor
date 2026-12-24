@@ -21,7 +21,7 @@ fn three_tiles() -> World {
 fn floating(middles: &[(i32, i32)]) -> World {
     let mut world = world();
     for (x, y) in middles {
-        let id = world.create();
+        let id = world.create(1);
         world.open(id, (f64::from(*x), f64::from(*y)), true);
         let deal = world.deal(id).unwrap();
         world.learn(id, (0, 0), Some(oblio_world::Drawn { deal, size: (100, 100) }));

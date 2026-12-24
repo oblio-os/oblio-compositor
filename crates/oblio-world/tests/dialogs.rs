@@ -14,7 +14,7 @@ fn two_tiles() -> World {
 
 /// A window of this size that belongs to another one. Its app draws it, and it does what it's told after that.
 fn open_dialog(world: &mut World, owner: u64, size: (i32, i32)) -> u64 {
-    let id = world.create();
+    let id = world.create(1);
     world.set_owner(id, Some(owner));
     world.open(id, (0.0, 0.0), false);
     let deal = world.deal(id).unwrap();
@@ -45,7 +45,7 @@ fn a_dialog_floats_in_the_middle_of_its_window_and_the_tiles_stay() {
 #[test]
 fn a_window_that_cant_change_its_size_floats_where_the_mouse_is() {
     let mut world = two_tiles();
-    let id = world.create();
+    let id = world.create(1);
     world.open(id, (600.0, 200.0), true);
     let deal = world.deal(id).unwrap();
     world.learn(id, (0, 0), Some(Drawn { deal, size: (100, 50) }));
@@ -58,7 +58,7 @@ fn a_window_isnt_anywhere_until_it_opens() {
     let mut world = two_tiles();
     world.fullscreen(2, true);
     draw(&mut world);
-    let id = world.create();
+    let id = world.create(1);
     draw(&mut world);
     assert_eq!((world.last_used(), world.visible(), world.shape(2)), (Some(2), vec![2], Shape::Fullscreen));
     world.open(id, MIDDLE, false);
