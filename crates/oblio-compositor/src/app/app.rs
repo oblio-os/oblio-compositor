@@ -12,7 +12,7 @@ use smithay::{
     utils::{Physical, SERIAL_COUNTER, Size},
 };
 
-use super::{Door, memory::Memory, wake};
+use super::{Door, freeze::Freeze, memory::Memory, wake};
 use crate::{
     host::{Host, Terminals},
     input::DirectionGuide,
@@ -79,6 +79,8 @@ impl Oblio {
     }
 
     pub fn run(door: Door) -> Result<(), Box<dyn Error>> {
+        // Starting counts too.
+        let freeze = Freeze::guard();
         let (host, outside, terminals) = Host::open()?;
         let mut screen = Screen::new(host)?;
         let mut display: Display<Self> = Display::new()?;
@@ -94,6 +96,7 @@ impl Oblio {
         oblio.read_settings();
 
         let mut events: EventLoop<Self> = EventLoop::try_new()?;
+        events.handle().insert_source(freeze, |(), (), _| ()).map_err(|failed| failed.error)?;
         wake::up_for(&events.handle(), outside, door.socket, &display)?;
 
         let start = Instant::now();

@@ -3,6 +3,7 @@
 
 mod app;
 mod door;
+mod freeze;
 mod memory;
 mod owner;
 mod pictures;

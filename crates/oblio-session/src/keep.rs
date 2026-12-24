@@ -14,7 +14,7 @@ use std::{
 
 use rustix::process::{Signal, set_parent_process_death_signal};
 
-use crate::patience::{Patience, Try};
+use crate::patience::{End, Patience, Try};
 
 /// What it needs may be free again a moment later, like the screen.
 const PAUSE: Duration = Duration::from_millis(200);
@@ -42,16 +42,22 @@ pub fn keep(place: &Path, prepare: impl Fn(&mut Command)) -> Result<(), Box<dyn 
             }
             None => return Err(format!("{name} keeps stopping right after it starts").into()),
         };
-        let asked = end.as_ref().is_ok_and(|end| end.signal() == Some(Signal::TERM.as_raw()));
+        let why = match end.as_ref().ok().and_then(ExitStatus::signal) {
+            Some(signal) if signal == Signal::TERM.as_raw() => End::Asked,
+            // The compositor has the system do this when it freezes.
+            Some(signal) if signal == Signal::ALARM.as_raw() => End::Froze,
+            _ => End::Failed,
+        };
         match end {
             Ok(end) if end.success() => return Ok(()),
+            Ok(_) if why == End::Froze => eprintln!("oblio-session: {name} froze, so it was stopped"),
             Ok(end) => eprintln!("oblio-session: {name} stopped ({end})"),
             Err(error) => eprintln!("oblio-session: {name}: {error}"),
         }
-        if patience.stopped_after(start.elapsed(), asked) {
+        if patience.stopped_after(start.elapsed(), why) {
             // Without a newest, this was the one that worked before.
             worked = newest.or(worked);
-        } else if !asked {
+        } else if why != End::Asked {
             thread::sleep(PAUSE);
         }
     }
