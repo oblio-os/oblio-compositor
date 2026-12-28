@@ -1,90 +1,87 @@
-use oblio_world::Grip;
-use smithay::{
-    backend::input::{ButtonState, InputBackend, PointerButtonEvent},
-    input::pointer::ButtonEvent,
-    utils::{SERIAL_COUNTER, Serial},
-};
+use oblio_world::Action;
 
-use super::{Held, Over};
-use crate::{
-    app::{Oblio, Owner, Under},
-    title_bar::Button,
-};
+use super::{Mouse, Over, Part};
+use crate::{request::Request, title_bar::Button};
 
 /// The mouse buttons' numbers in Linux.
 const LEFT: u32 = 0x110;
 const RIGHT: u32 = 0x111;
 
-impl Oblio {
-    pub fn clicked<I: InputBackend>(&mut self, event: I::PointerButtonEvent) {
-        let (button, state, time) = (event.button_code(), event.state(), self.time);
-        let serial = SERIAL_COUNTER.next_serial();
-        let pointer = self.wayland.pointer.clone();
+/// Whose click it is.
+#[derive(Debug, PartialEq)]
+pub enum Click {
+    /// Of the app that it's on.
+    Theirs,
+    /// Ours, until you let go of it. Then no app hears of it. Most do something at once.
+    Ours(Option<Action>),
+}
 
-        // With another button still down, this one belongs to the same click.
-        if state == ButtonState::Pressed && self.mouse.down.is_empty() {
-            self.pressed(button, serial);
-        }
-        self.mouse.down.retain(|down| *down != button);
-        if state == ButtonState::Pressed {
-            self.mouse.down.push(button);
-        }
-        let held = self.mouse.held.clone();
-        pointer.button(self, &ButtonEvent { button, state, serial, time });
-        pointer.frame(self);
+impl Mouse {
+    /// A button goes down. Returns whether it's a new click: with another one still down, this one belongs to the same click.
+    pub fn press(&mut self, button: u32) -> bool {
+        let new = self.is_free();
+        self.down.retain(|down| *down != button);
+        self.down.push(button);
+        new
+    }
 
-        if self.mouse.down.is_empty() {
-            self.tell_pointer();
-            // Sliding off a button before letting go cancels it.
-            if let Some(Held::Button(id, button)) = held
-                && self.mouse.over == Over::Bar(id, Some(button))
-            {
-                self.use_button(id, button);
+    /// A new click is on this part of an app.
+    pub fn press_in(&mut self, part: Part) {
+        self.pressed_in = part;
+    }
+
+    /// A new click on this window, and on this part of it if that's one of ours. With our key it's always ours.
+    pub fn click(&mut self, id: u64, over: Over, button: u32, our_key: bool, time: u32) -> Click {
+        let at = self.at.into();
+        Click::Ours(Some(match (button, over) {
+            (LEFT, _) if our_key => Action::Grab(id, at),
+            (LEFT | RIGHT, Over::Edge(_, edges)) => Action::GrabEdges(id, edges, at),
+            (RIGHT, _) if our_key => Action::GrabEdgesFrom(id, at),
+            (LEFT, Over::Bar(_, Some(button))) => {
+                self.pressed = Some((id, button));
+                return Click::Ours(None);
             }
+            (LEFT, Over::Bar(_, None)) if self.is_double_click(time) => Action::SwitchMaximised(id),
+            (LEFT, Over::Bar(_, None)) => Action::Grab(id, at),
+            (_, Over::Edge(..) | Over::Bar(..)) => return Click::Ours(None),
+            (_, Over::Else) => return Click::Theirs,
+        }))
+    }
+
+    /// A button comes up. On a title bar, that's when its button does what it's for. Sliding off it before that cancels it.
+    pub fn let_go_of(&mut self, button: u32) -> Option<Request> {
+        self.down.retain(|down| *down != button);
+        let (id, button) = self.pressed.filter(|_| self.is_free())?;
+        (self.over == Over::Bar(id, Some(button))).then(|| match button {
+            Button::Minimise => Action::Minimise(id).into(),
+            Button::Maximise => Action::SwitchMaximised(id).into(),
+            Button::Close => Request::AskToClose(id),
+        })
+    }
+
+    /// The button on this window's title bar that's lit, and whether you're pressing it. None while you hold a window.
+    pub fn lit(&self, window: u64, holding: bool) -> Option<(Button, bool)> {
+        match (self.pressed, self.over) {
+            (Some((id, button)), _) => (id == window).then_some((button, true)),
+            (None, Over::Bar(id, Some(button))) if id == window && !holding => Some((button, false)),
+            _ => None,
         }
     }
 
-    /// A click uses the window it's on. After that it's ours, or the app's.
-    fn pressed(&mut self, button: u32, click: Serial) {
-        let Under { owner, over, part } = self.under_mouse(true);
-        let ours = self.holds_our_key();
-        // With a menu open, only its own app hears of a click. Any other click closes it first, and then does what it always does.
-        if self.popups.menu_of().is_some() && (ours || part.is_none() || owner.as_ref() != self.popups.menu_of()) {
-            self.close_menu();
-        }
-        let id = match owner {
-            Some(Owner::Window(id)) => id,
-            Some(Owner::Layer(surface)) => return self.use_layer(&surface),
-            None => return,
-        };
-        self.leave_layers();
-        self.world.use_window(id);
-        self.world_changed();
-
-        let (mouse, window) = (self.mouse.at.into(), |grip: Option<Grip>| grip.map(Held::Window));
-        let held = match (button, over) {
-            (LEFT, _) if ours => window(self.world.grab(id, mouse)),
-            (LEFT | RIGHT, Over::Edge(_, edges)) => window(self.world.grab_edges(id, edges, mouse)),
-            (RIGHT, _) if ours => window(self.world.grab_nearest_edges(id, mouse)),
-            (LEFT, Over::Bar(_, Some(button))) => Some(Held::Button(id, button)),
-            (LEFT, Over::Bar(_, None)) if self.mouse.is_double_click(self.time) => {
-                self.world.switch_maximised(id);
-                self.world_changed();
-                None
-            }
-            (LEFT, Over::Bar(_, None)) => window(self.world.grab(id, mouse)),
-            (_, Over::Edge(..) | Over::Bar(..)) => None,
-            (_, Over::Else) => return,
-        };
-        self.hold(held, button, click);
+    /// The click is over, so no button is pressed any more. Or you can't see its window now.
+    pub fn forget_button(&mut self) {
+        self.pressed = None;
     }
 
-    fn use_button(&mut self, id: u64, button: Button) {
-        match button {
-            Button::Minimise => self.world.minimise(id),
-            Button::Maximise => self.world.switch_maximised(id),
-            Button::Close => self.ask_to_close(id),
+    /// Two presses within 0.4 seconds, in nearly the same spot. A third one starts over.
+    pub(super) fn is_double_click(&mut self, time: u32) -> bool {
+        let double = self.last_press.take().is_some_and(|(then, there)| {
+            let away = self.at - there;
+            time.wrapping_sub(then) <= 400 && away.x.hypot(away.y) <= 6.0
+        });
+        if !double {
+            self.last_press = Some((time, self.at));
         }
-        self.world_changed();
+        double
     }
 }

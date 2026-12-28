@@ -1,58 +1,45 @@
-use crate::{DesktopNumber, Shape, World};
+use crate::{Shape, state::State, windows::Window};
 
 // Tiled, floating, maximised or fullscreen. After the last two, a window is what it was before.
-impl World {
+impl State {
     /// The shape a window should have. Its app may still have to draw it.
     pub fn shape(&self, id: u64) -> Shape {
-        self.window(id).map(|window| window.shape()).unwrap_or_default()
+        self.window(id).map(|window| self.shape_of(window)).unwrap_or_default()
     }
 
-    pub fn maximise(&mut self, id: u64, on: bool) {
-        if let Some(window) = self.window_mut(id) {
-            window.maximised = on;
-            let desktop = window.desktop;
-            self.make_way(desktop);
+    pub(crate) fn shape_of(&self, window: &Window) -> Shape {
+        match window {
+            Window { fullscreen: true, .. } => Shape::Fullscreen,
+            Window { maximised: true, .. } => Shape::Maximised,
+            _ if self.is_tiled(window.id()) => Shape::Tiled,
+            _ => Shape::Normal,
         }
     }
 
-    pub fn fullscreen(&mut self, id: u64, on: bool) {
-        if let Some(window) = self.window_mut(id) {
-            window.fullscreen = on;
-            let desktop = window.desktop;
-            self.make_way(desktop);
-        }
+    pub(crate) fn maximise(&mut self, id: u64, on: bool) {
+        self.window_mut(id).into_iter().for_each(|window| window.maximised = on);
     }
 
-    /// What you use is never hidden: the windows that you used before it make way. A fullscreen one gets maximised, whatever comes.
-    /// A maximised one goes back to its own place for a tile, because that's behind it, and for the next one that you maximise.
-    pub(crate) fn make_way(&mut self, desktop: DesktopNumber) {
-        let mut needs_the_tiled_space = false;
-        for (at, id) in self.on_desktop(desktop).into_iter().enumerate() {
-            let Some(window) = self.window_mut(id) else { continue };
-            if window.fullscreen && at > 0 {
-                (window.fullscreen, window.maximised) = (false, true);
-            }
-            window.maximised &= !needs_the_tiled_space;
-            needs_the_tiled_space |= matches!(window.shape(), Shape::Tiled | Shape::Maximised);
-        }
+    pub(crate) fn fullscreen(&mut self, id: u64, on: bool) {
+        self.window_mut(id).into_iter().for_each(|window| window.fullscreen = on);
     }
 
     /// Maximise a window, or back to how it was. From fullscreen you see what you asked for: maximised.
-    pub fn switch_maximised(&mut self, id: u64) {
+    pub(crate) fn switch_maximised(&mut self, id: u64) {
         let on = self.shape(id) != Shape::Maximised;
         self.fullscreen(id, false);
         self.maximise(id, on);
     }
 
     /// Only the app and nothing else, or back to how it was.
-    pub fn switch_fullscreen(&mut self, id: u64) {
+    pub(crate) fn switch_fullscreen(&mut self, id: u64) {
         self.fullscreen(id, self.shape(id) != Shape::Fullscreen);
     }
 
     /// Tile a window, or let it float. Each way it adapts to what's there now, from where you see it. From maximised or fullscreen
     /// you see what you asked for.
-    pub fn switch_tiled(&mut self, id: u64) {
-        if self.window(id).is_some_and(|window| window.tiled) {
+    pub(crate) fn switch_tiled(&mut self, id: u64) {
+        if self.is_tiled(id) {
             self.let_float(id);
         } else {
             // It lands on the tile that its middle is on.
@@ -73,8 +60,8 @@ impl World {
     }
 
     /// New windows on this desktop are tiled from now on, or they float. The ones that are there stay as they are.
-    pub fn switch_mode(&mut self) {
-        let desktop = self.desktops.entry(self.desktop).or_default();
+    pub(crate) fn switch_mode(&mut self) {
+        let desktop = self.desktops.get_mut(self.desktop());
         desktop.tiles_new_windows = !desktop.tiles_new_windows;
     }
 }

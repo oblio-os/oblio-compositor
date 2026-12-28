@@ -3,9 +3,13 @@
 
 use std::{env, error::Error, fs, io, path::PathBuf};
 
-use toml_edit::{DocumentMut, Item, TableLike, Value};
+use oblio_world::Choices;
+use toml_edit::{Document, DocumentMut, Item, TableLike, Value};
 
-use super::Settings;
+use super::{
+    Settings,
+    mistakes::{Mistake, Reading},
+};
 
 /// What a new person gets.
 pub const DEFAULT: &str = include_str!("default.toml");
@@ -43,11 +47,33 @@ pub fn with_missing_settings(text: &str) -> Result<Option<String>, Box<dyn Error
     Ok(changed.then(|| file.to_string()))
 }
 
-/// Read the settings. With a mistake in the file, everything stays as it is `now`.
-pub fn read(now: &Settings) -> Result<Settings, Box<dyn Error>> {
-    let path = path()?;
-    let text = fs::read_to_string(&path)?;
-    Settings::from_text(&text, now).map_err(|error| format!("{} has a mistake:\n{error}", path.display()).into())
+/// The settings that don't exist, like after a typing mistake. The default file has every setting there is.
+pub fn mention_unknown_settings(file: &Document<&str>, reading: &Reading) {
+    let Ok(all) = Document::parse(DEFAULT) else { return };
+    let unknown = |at, what: String| reading.mistake(at, format!("there's no {what}, so it does nothing"));
+    for (name, item) in file.iter() {
+        let Some(known) = all.get(name).and_then(Item::as_table_like) else {
+            unknown(item.span(), format!("[{name}]"));
+            continue;
+        };
+        for (setting, value) in item.as_table_like().into_iter().flat_map(TableLike::iter) {
+            if !known.contains_key(setting) {
+                unknown(value.span(), format!("{setting} in [{name}]"));
+            }
+        }
+    }
+}
+
+/// Read the settings. With a mistake in one, that one stays as it is `now`, and you hear what's wrong with it. Nothing new when the
+/// file can't be read.
+pub fn read(now: &Settings, chosen: &Choices) -> (Option<(Settings, Choices)>, Vec<Mistake>) {
+    let text = path().and_then(|path| {
+        fs::read_to_string(&path).map_err(|error| format!("{} can't be read: {error}", path.display()).into())
+    });
+    match text {
+        Ok(text) => Settings::from_text(&text, now, chosen),
+        Err(error) => (None, vec![Mistake { line: None, what: error.to_string() }]),
+    }
 }
 
 pub fn save_title_bars(shown: bool) -> Result<(), Box<dyn Error>> {
@@ -114,6 +140,10 @@ pub fn real(path: PathBuf) -> PathBuf {
 }
 
 pub fn path() -> Result<PathBuf, Box<dyn Error>> {
+    // No test may ever change your own settings.
+    if cfg!(test) {
+        return Ok(env::temp_dir().join(format!("oblio-tests-{}", std::process::id())).join("desktop-settings.toml"));
+    }
     let set = |name| env::var_os(name).filter(|value| !value.is_empty()).map(PathBuf::from);
     let settings = set("XDG_CONFIG_HOME").or_else(|| Some(set("HOME")?.join(".config")));
     Ok(settings.ok_or("there's no home folder")?.join("oblio/desktop-settings.toml"))

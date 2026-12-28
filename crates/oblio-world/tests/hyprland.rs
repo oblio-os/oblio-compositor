@@ -5,7 +5,7 @@ mod common;
 use std::collections::BTreeMap;
 
 use common::*;
-use oblio_world::{Edges, Grip, Keeps, Panel, Side, World};
+use oblio_world::{Edges, Keeps, Panel, Side, World};
 
 /// Hyprland rounds and places its gaps a little differently, and that adds up in tiles inside tiles.
 const CLOSE_ENOUGH: i32 = 12;
@@ -29,22 +29,38 @@ fn compare(session: &str) -> usize {
     };
     // One session is with bars.
     let bars = if start.is_empty() { Vec::new() } else { vec![bar(true, 35), bar(false, 52)] };
-    world.arrange((1280, 800), &bars);
-    world.switch_mode();
+    arrange(&mut world, (1280, 800), &bars);
+    // Hyprland has no smallest size.
+    choose(&mut world, |choices| choices.sizes.smallest = (0, 0));
+    world.act(SwitchMode);
     let mut windows: BTreeMap<&str, u64> = BTreeMap::new();
-    let mut lifted: BTreeMap<&str, Grip> = BTreeMap::new();
+    // Hyprland can have several of these at once. We have one hand, so the others float meanwhile.
+    let (mut lifted, mut in_hand): (Vec<&str>, Option<&str>) = (Vec::new(), None);
     for (step, line) in session.lines().enumerate() {
         let (action, tiles) = line.split_once('|').unwrap();
         let words: Vec<&str> = action.split_whitespace().collect();
         let (name, at) = (words[1], words.get(3).map(|at| spot(at)).unwrap_or_default());
+        if matches!(words[0], "close" | "lift" | "drop")
+            && let Some(other) = in_hand.take_if(|other| *other != name)
+        {
+            world.happens(Closed(windows[other]));
+            let floating = world.create(1);
+            windows.insert(other, world.open(floating, (0.0, 0.0), true));
+            draw(&mut world);
+        }
         // The window in use: the one that something happens to, or for a new one, the one that it says.
         if let Some(id) = words.get(5).or(Some(&name)).and_then(|name| windows.get(name)) {
-            world.use_window(*id);
+            world.act(Use(*id));
         }
         match words[0] {
             "open" => drop(windows.insert(name, open_at(&mut world, at))),
-            "close" => world.close(windows.remove(name).unwrap()),
-            "turn" => world.turn_split(windows[name]),
+            // Hyprland always fills the place of a closed window. We leave a big one empty, but not one that you hold: so lift it first.
+            "close" => {
+                let id = windows.remove(name).unwrap();
+                lift(&mut world, id);
+                world.happens(Closed(id));
+            }
+            "turn" => world.act(TurnSplit(windows[name])),
             "move" => {
                 let side = match words[2] {
                     "l" => Side::Left,
@@ -52,13 +68,23 @@ fn compare(session: &str) -> usize {
                     "u" => Side::Top,
                     _ => Side::Bottom,
                 };
-                world.move_tile(windows[name], side);
+                world.act(MoveTile(windows[name], side));
             }
             "lift" => {
-                let grip = world.grab(windows[name], (0.0, 0.0)).unwrap();
-                lifted.insert(name, world.drag(grip, (640.0, 400.0)).unwrap());
+                lift(&mut world, windows[name]);
+                lifted.push(name);
+                in_hand = Some(name);
             }
-            "drop" => world.let_go(lifted.remove(name).unwrap(), at),
+            "drop" => {
+                if in_hand.take().is_none() {
+                    world.act(SwitchTiled(windows[name]));
+                    draw(&mut world);
+                    lift(&mut world, windows[name]);
+                }
+                lifted.retain(|other| *other != name);
+                world.act(DragTo(at));
+                world.act(LetGo);
+            }
             other => panic!("{other}?"),
         }
         draw(&mut world);
@@ -76,6 +102,11 @@ fn compare(session: &str) -> usize {
         }
     }
     session.lines().count()
+}
+
+fn lift(world: &mut World, id: u64) {
+    hold(world, Grab(id, (0.0, 0.0)));
+    hold(world, DragTo((640.0, 400.0)));
 }
 
 fn spot(at: &str) -> (f64, f64) {

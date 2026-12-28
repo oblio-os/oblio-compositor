@@ -1,88 +1,73 @@
-use oblio_world::Shape;
+use oblio_world::{Place, Shape};
 use smithay::{
-    desktop::{
-        PopupGrab, PopupKeyboardGrab, PopupKind, PopupPointerGrab, PopupUngrabStrategy, find_popup_root_surface,
-    },
-    input::{Seat, pointer::Focus},
-    reexports::wayland_server::protocol::wl_seat::WlSeat,
-    utils::{SERIAL_COUNTER, Serial},
+    desktop::{PopupGrab, PopupKind, PopupUngrabStrategy},
+    input::{Seat, SeatHandler},
+    reexports::wayland_server::protocol::wl_surface::WlSurface,
+    utils::Serial,
     wayland::shell::xdg::PopupSurface,
 };
 
-use crate::app::{Oblio, Owner};
+use super::{Owner, Popups};
+
+/// What Smithay gives the keyboard and the mouse to. That's everything together, so here we know only this much of it: a surface gets
+/// them.
+pub trait HasSeat: SeatHandler<KeyboardFocus = WlSurface, PointerFocus = WlSurface> + 'static {}
+impl<D: SeatHandler<KeyboardFocus = WlSurface, PointerFocus = WlSurface> + 'static> HasSeat for D {}
 
 /// An open menu, with all menus that opened from it. It has the keyboard, and it closes when you click anywhere else. A tooltip
 /// isn't one of these: it only shows something.
-pub(super) struct Menu {
-    pub owner: Owner,
-    /// The window that you used last when it opened, and its shape.
-    last_used: Option<(u64, Shape)>,
-    grab: PopupGrab<Oblio>,
+pub(super) struct Menu<D: HasSeat> {
+    owner: Owner,
+    /// What it was made for. When that's different, you're done with it, and it would be in the wrong place.
+    made_for: MadeFor,
+    grab: PopupGrab<D>,
 }
 
-impl Oblio {
-    /// The app says that this popup is a menu, opened by this click or key.
-    pub fn open_menu(&mut self, popup: PopupSurface, seat: &WlSeat, by: Serial) {
-        let (kind, pointer) = (PopupKind::from(popup.clone()), self.wayland.pointer.clone());
-        let root = find_popup_root_surface(&kind).ok();
-        let owner = root.as_ref().and_then(|root| self.owner(root));
-        // Only the window in use may take the keyboard, or something like a bar. And while you drag something, the mouse isn't free.
-        let may = !matches!(owner, Some(Owner::Window(id)) if self.in_use() != Some(id));
-        let free = self.popups.menu.is_some() || !pointer.is_grabbed() || pointer.has_grab(by);
-        let (Some(root), Some(owner), Some(seat), true) = (root, owner, Seat::from_resource(seat), may && free) else {
-            return popup.send_popup_done();
-        };
-        // When this fails, Smithay has told the app.
-        let Ok(grab) = self.popups.all.grab_popup(root, kind, &seat, by) else { return };
+/// The screen, and the window that you used last, with its shape.
+pub type MadeFor = (Place, Option<(u64, Shape)>);
 
-        let keyboard = self.wayland.keyboard.clone();
-        keyboard.set_focus(self, grab.current_grab(), by);
-        keyboard.set_grab(self, PopupKeyboardGrab::new(&grab), by);
-        pointer.set_grab(self, PopupPointerGrab::new(&grab), by, Focus::Keep);
-        self.popups.menu = Some(Menu { owner, last_used: self.last_used(), grab });
+impl<D: HasSeat> Popups<D> {
+    /// Only the window in use may take the keyboard, or something like a bar. And while you drag something, the mouse isn't free.
+    ///
+    /// With a menu open already, the next one can only come out of that one. An app that was slow can still ask for its own.
+    pub fn may_open_menu(&self, popup: &PopupSurface, owner: &Owner, in_use: Option<u64>, mouse_is_free: bool) -> bool {
+        let may = !matches!(owner, Owner::Window(id) if in_use != Some(*id));
+        may && if self.menu.is_some() { popup.get_parent_surface() == self.typing_in() } else { mouse_is_free }
     }
 
-    fn last_used(&self) -> Option<(u64, Shape)> {
-        self.world.last_used().map(|id| (id, self.world.shape(id)))
+    /// This popup is a menu, opened by this click or key. It gets the keyboard and the mouse with what you get back. Without that,
+    /// Smithay has told its app that it can't be.
+    pub fn open_menu(
+        &mut self,
+        popup: PopupKind,
+        (root, owner): (WlSurface, Owner),
+        made_for: MadeFor,
+        seat: &Seat<D>,
+        by: Serial,
+    ) -> Option<&PopupGrab<D>> {
+        let grab = self.all.grab_popup(root, popup, seat, by).ok()?;
+        Some(&self.menu.insert(Menu { owner, made_for, grab }).grab)
     }
 
-    /// Did you use another window since the menu opened, or did that one get another shape? Then you're done with it, and it
-    /// would be in the wrong place.
-    pub fn menu_is_old(&self) -> bool {
-        self.popups.menu.as_ref().is_some_and(|menu| menu.last_used != self.last_used())
+    /// Its app closed it, or it's no use any more.
+    pub fn menu_is_old(&self, now: MadeFor) -> bool {
+        self.menu.as_ref().is_some_and(|menu| menu.grab.has_ended() || menu.made_for != now)
     }
 
-    /// Close the menu that's open, with everything that opened from it.
-    pub fn close_menu(&mut self) {
-        if let Some(mut menu) = self.popups.menu.take() {
-            menu.grab.ungrab(PopupUngrabStrategy::All);
-            self.menu_is_gone();
-        }
+    /// Close the menu that's open, with everything that opened from it. Returns whether there was one: then the keyboard and the mouse
+    /// have to work as always again.
+    pub fn close_menu(&mut self) -> bool {
+        let menu = self.menu.take();
+        menu.map(|mut menu| menu.grab.ungrab(PopupUngrabStrategy::All)).is_some()
     }
 
-    /// The app closed one of its popups. If that was a menu inside another one, the keyboard goes back to that one.
-    pub fn popup_closed(&mut self) {
-        self.popups.all.cleanup();
-        match &self.popups.menu {
-            Some(menu) if menu.grab.has_ended() => {
-                self.popups.menu = None;
-                self.menu_is_gone();
-            }
-            Some(menu) => {
-                let focus = menu.grab.current_grab();
-                let keyboard = self.wayland.keyboard.clone();
-                keyboard.set_focus(self, focus, SERIAL_COUNTER.next_serial());
-            }
-            None => {}
-        }
-        self.look_again();
+    /// What the open menu belongs to.
+    pub fn menu_of(&self) -> Option<&Owner> {
+        self.menu.as_ref().map(|menu| &menu.owner)
     }
 
-    /// The keyboard and the mouse work as always again.
-    fn menu_is_gone(&mut self) {
-        let (keyboard, pointer) = (self.wayland.keyboard.clone(), self.wayland.pointer.clone());
-        keyboard.unset_grab(self);
-        pointer.unset_grab(self, SERIAL_COUNTER.next_serial(), 0);
-        self.world_changed();
+    /// The menu that has the keyboard: of all that are open, the one that opened last.
+    pub fn typing_in(&self) -> Option<WlSurface> {
+        self.menu.as_ref()?.grab.current_grab()
     }
 }

@@ -6,7 +6,7 @@ use oblio_world::{DesktopNumber, Drawn, Shape, World};
 /// Desktop 1 tiles new windows, and has two: 1 and 2. Window 2 is in use.
 fn two_tiles() -> World {
     let mut world = world();
-    world.switch_mode();
+    world.act(SwitchMode);
     open(&mut world);
     open(&mut world);
     world
@@ -15,7 +15,7 @@ fn two_tiles() -> World {
 /// A window of this size that belongs to another one. Its app draws it, and it does what it's told after that.
 fn open_dialog(world: &mut World, owner: u64, size: (i32, i32)) -> u64 {
     let id = world.create(1);
-    world.set_owner(id, Some(owner));
+    world.happens(HasOwner(id, Some(owner)));
     world.open(id, (0.0, 0.0), false);
     let deal = world.deal(id).unwrap();
     world.learn(id, (0, 0), Some(Drawn { deal, size }));
@@ -31,7 +31,7 @@ fn a_dialog_floats_in_the_middle_of_its_window_and_the_tiles_stay() {
         let dialog = open_dialog(&mut world, owner, (200, 100));
         assert_eq!((world.shape(dialog), world.shown(dialog)), (Shape::Normal, place(x, 250, 200, 100)));
         assert_eq!((world.last_used(), [1, 2].map(|id| world.place(id))), (Some(dialog), tiles));
-        world.close(dialog);
+        world.happens(Closed(dialog));
         assert_eq!(world.last_used(), Some(2));
     }
     // At the edge of the screen it stays inside.
@@ -56,7 +56,7 @@ fn a_window_that_cant_change_its_size_floats_where_the_mouse_is() {
 #[test]
 fn a_window_isnt_anywhere_until_it_opens() {
     let mut world = two_tiles();
-    world.fullscreen(2, true);
+    world.act(Fullscreen(2, true));
     draw(&mut world);
     let id = world.create(1);
     draw(&mut world);
@@ -69,13 +69,13 @@ fn a_window_isnt_anywhere_until_it_opens() {
 #[test]
 fn a_dialog_leaves_a_maximised_window_as_it_is_and_is_above_it() {
     let mut world = two_tiles();
-    world.maximise(2, true);
+    world.act(Maximise(2, true));
     draw(&mut world);
     let dialog = open_dialog(&mut world, 2, (200, 100));
     assert_eq!((world.shape(2), world.visible()), (Shape::Maximised, vec![dialog, 2]));
     // It belongs to a fullscreen window too.
-    world.use_window(2);
-    world.fullscreen(2, true);
+    world.act(Use(2));
+    world.act(Fullscreen(2, true));
     draw(&mut world);
     assert_eq!((world.shape(2), world.visible()), (Shape::Fullscreen, vec![dialog, 2]));
 }
@@ -90,14 +90,14 @@ fn a_dialog_stays_above_its_own_window_only() {
     let another = open_dialog(&mut world, dialog, (100, 50));
     assert_eq!(world.visible(), [another, dialog, 3, 2, 1]);
     // You can use the window under it, and it's still above that. Also a dialog of a dialog.
-    world.use_window(1);
+    world.act(Use(1));
     assert_eq!((world.last_used(), world.visible()), (Some(1), vec![another, dialog, 1, 3, 2]));
-    world.use_window(dialog);
+    world.act(Use(dialog));
     assert_eq!(world.visible(), [another, dialog, 1, 3, 2]);
-    world.use_window(3);
+    world.act(Use(3));
     assert_eq!(world.visible(), [3, another, dialog, 1, 2]);
     // One that you tile yourself is a tile like any other.
-    world.switch_tiled(dialog);
+    world.act(SwitchTiled(dialog));
     draw(&mut world);
     assert_eq!(world.visible(), [3, 1, another, 2, dialog]);
 }
@@ -107,22 +107,22 @@ fn a_dialog_goes_away_and_comes_back_with_its_window() {
     let mut world = two_tiles();
     let dialog = open_dialog(&mut world, 1, (200, 100));
     for minimised in [1, dialog] {
-        world.minimise(minimised);
-        world.minimise(1);
+        world.act(Minimise(minimised));
+        world.act(Minimise(1));
         assert_eq!(world.on_screen(), [2]);
-        world.bring_back_last();
+        world.act(BringBackLast);
         assert_eq!((world.last_used(), world.on_screen()), (Some(dialog), vec![dialog, 2, 1]));
     }
     // One that comes while its window is away waits there. It doesn't take you anywhere.
-    world.minimise(1);
+    world.act(Minimise(1));
     let second = open_dialog(&mut world, 1, (100, 50));
     assert_eq!((world.last_used(), world.on_screen()), (Some(2), vec![2]));
-    world.go_to(DesktopNumber(2));
+    world.act(GoTo(DesktopNumber(2)));
     let third = open_dialog(&mut world, 2, (100, 50));
     assert_eq!((world.desktop(), world.on_screen()), (DesktopNumber(2), vec![]));
-    world.go_to(DesktopNumber(1));
+    world.act(GoTo(DesktopNumber(1)));
     assert_eq!(world.on_screen(), [third, 2]);
-    world.bring_back_last();
+    world.act(BringBackLast);
     assert_eq!(world.last_used(), Some(second));
 }
 
@@ -132,17 +132,17 @@ fn a_dialog_can_lose_its_window_and_windows_never_belong_to_each_other() {
     let dialog = open_dialog(&mut world, 1, (200, 100));
     let another = open_dialog(&mut world, dialog, (100, 50));
     for (id, owner) in [(1, another), (1, 1), (dialog, another)] {
-        world.set_owner(id, Some(owner));
-        world.use_window(id);
+        world.happens(HasOwner(id, Some(owner)));
+        world.act(Use(id));
         assert_eq!(world.visible().len(), 4);
     }
     // When the one between them closes, the other one belongs to window 1.
     let mut world = two_tiles();
     let dialog = open_dialog(&mut world, 1, (200, 100));
     let another = open_dialog(&mut world, dialog, (100, 50));
-    world.close(dialog);
-    world.minimise(another);
+    world.happens(Closed(dialog));
+    world.act(Minimise(another));
     assert_eq!(world.on_screen(), [2]);
-    world.close(1);
+    world.happens(Closed(1));
     assert_eq!(world.on_screen(), [another, 2]);
 }

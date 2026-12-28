@@ -4,7 +4,10 @@ Priority: optional
 Maintainer: tudorblank <118472364+tudorblank@users.noreply.github.com>
 Build-Depends: debhelper-compat (= 13), cargo (>= 1.88), rustc (>= 1.88),
  libgbm-dev, libinput-dev, libseat-dev, libudev-dev, libxkbcommon-dev,
- pkgconf
+ xkb-data,
+ pkgconf,
+# the tests draw pictures and check them, without a graphics card
+ libegl1, libgles2, libgl1-mesa-dri
 Standards-Version: 4.7.2
 Homepage: https://github.com/oblio-os/oblio-compositor
 Rules-Requires-Root: no

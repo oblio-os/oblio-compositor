@@ -9,33 +9,46 @@ use smithay::{
 use super::Oblio;
 use crate::{
     layer::Layer,
-    screen::{Border, Drawing, Picture, Scene},
+    screen::{Border, Drawing, Outline, Picture, Scene},
     window::AppWindow,
 };
 
 // What there is to draw.
 impl Oblio {
     /// Everything, from front to back. A menu of something behind the windows is still in front of them.
-    pub fn scene(&self) -> Scene {
+    pub(super) fn scene(&self) -> Scene {
         let (front, back) = self.visible_layers();
         let drawing = |layer: &&Layer| Drawing { surface: layer.surface().clone(), fit: layer.fit() };
-        let guided = self.guided_to();
+        // Where the arrows would take you. Not while you drag something: then you hold the key for that.
+        let guides = self.direction_guide.is_shown() && !self.holds_something();
+        let guided = if guides { self.world.within_reach() } else { Vec::new() };
         let picture = |id| self.picture(self.windows.get(id)?, guided.contains(&id));
         let popups = front.iter().chain(&back).flat_map(|layer| self.layer_popups(layer));
         Scene {
             front: popups.chain(front.iter().map(drawing)).collect(),
             windows: self.world.visible().into_iter().filter_map(picture).collect(),
             leaving: self.world.leaving(),
+            outline: self.outline(),
             back: back.iter().map(drawing).collect(),
         }
     }
 
+    /// You hold a window against an edge of the screen.
+    fn outline(&self) -> Option<Outline> {
+        let (grip, place) = (self.world.holding()?, self.world.landing()?);
+        let radius = self.settings.windows.corner_radius;
+        // As thick as a border, but you also see it when windows have none.
+        let inner = place.inside(self.world.choices().sizes.border.max(2));
+        let border = Border { outer: place, inner, radius, color: self.settings.theme.accent };
+        Some(Outline { window: grip.window(), border })
+    }
+
     /// Until the app has drawn something, there's nothing to put a border around.
     fn picture(&self, window: &AppWindow, guided: bool) -> Option<Picture> {
-        let (place, frame) = (self.world.shown(window.id)?, self.world.frame_shown(window.id)?);
+        let (place, frame) = (self.world.shown(window.id())?, self.world.frame_shown(window.id())?);
         let look = &self.settings.windows;
         let color = match self.in_use() {
-            Some(id) if id == window.id => self.settings.theme.accent,
+            Some(id) if id == window.id() => self.settings.theme.accent,
             _ if guided => self.settings.theme.soft_accent(look.inactive_color),
             _ => look.inactive_color,
         };
@@ -47,10 +60,10 @@ impl Oblio {
             color,
         };
         Some(Picture {
-            window: window.id,
+            window: window.id(),
             surface: window.surface().clone(),
             skip: window.geometry().loc,
-            fit: self.world.fit(window.id)?,
+            fit: self.world.fit(window.id())?,
             border,
             bar: self.title_bar(window),
             popups: self.window_popups(window),
@@ -58,7 +71,7 @@ impl Oblio {
     }
 
     /// Everything that programs should draw now.
-    pub fn surfaces(&self) -> Vec<WlSurface> {
+    pub(super) fn surfaces(&self) -> Vec<WlSurface> {
         let (front, back) = self.visible_layers();
         let of_layer = |layer: &Layer| (layer.surface().clone(), self.layer_popups(layer));
         let of_window = |window: &AppWindow| (window.surface().clone(), self.window_popups(window));
@@ -73,7 +86,11 @@ impl Oblio {
     /// The apps that are awake may draw their next picture.
     pub fn tell_apps_drawn(&self, time: Duration) {
         let output = &self.wayland.output;
-        let cursor = if let CursorImageStatus::Surface(surface) = self.cursor_status() { Some(surface) } else { None };
+        let cursor = if let CursorImageStatus::Surface(surface) = self.mouse.status(self.world.holding()) {
+            Some(surface)
+        } else {
+            None
+        };
         for surface in self.surfaces().into_iter().chain(cursor) {
             send_frames_surface_tree(&surface, output, time, None, |_, _| Some(output.clone()));
         }

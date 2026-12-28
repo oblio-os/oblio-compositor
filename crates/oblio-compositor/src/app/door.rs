@@ -11,13 +11,13 @@ use std::{
 /// same one.
 pub struct Door {
     /// How apps find it, like "wayland-2".
-    pub name: String,
-    pub socket: UnixListener,
+    pub(super) name: String,
+    pub(super) socket: UnixListener,
 }
 
 impl Door {
     /// From what we were started with: `--socket NAME NUMBER`.
-    pub fn from_arguments(arguments: impl IntoIterator<Item = OsString>) -> Result<Self, Box<dyn Error>> {
+    pub(super) fn from_arguments(arguments: impl IntoIterator<Item = OsString>) -> Result<Self, Box<dyn Error>> {
         let arguments: Vec<_> =
             arguments.into_iter().map(OsString::into_string).collect::<Result<_, _>>().unwrap_or_default();
         let [option, name, number] = &arguments[..] else { return Err(HOW.into()) };

@@ -5,7 +5,7 @@ use std::{env, error::Error};
 use smithay::{
     backend::{
         egl::{context::GlAttributes, ffi::egl},
-        renderer::gles::{GlesRenderer, GlesTarget},
+        renderer::{Color32F, damage::OutputDamageTracker, element::RenderElement, gles::GlesRenderer},
         winit::{self, WinitEvent, WinitEventLoop, WinitGraphicsBackend},
     },
     input::pointer::CursorIcon,
@@ -13,7 +13,7 @@ use smithay::{
         calloop::LoopHandle,
         winit::{dpi::LogicalSize, window::Window as OtherWindow},
     },
-    utils::{Physical, Size},
+    utils::{Physical, Size, Transform},
 };
 
 use super::News;
@@ -48,13 +48,20 @@ impl Window {
         self.0.renderer()
     }
 
-    pub(super) fn canvas(&mut self) -> Result<(&mut GlesRenderer, GlesTarget<'_>), Box<dyn Error>> {
-        Ok(self.0.bind()?)
-    }
-
-    pub(super) fn show(&mut self) -> Result<(), Box<dyn Error>> {
+    /// Always all of it. What's still there from the last picture depends on the desktop and the graphics driver, and a window is only for
+    /// trying things.
+    pub(super) fn show<T: RenderElement<GlesRenderer>>(
+        &mut self,
+        things: &[T],
+        background: Color32F,
+    ) -> Result<bool, Box<dyn Error>> {
+        let mut everything = OutputDamageTracker::new(self.size(), 1.0, Transform::Flipped180);
+        let (renderer, mut canvas) = self.0.bind()?;
+        everything.render_output(renderer, &mut canvas, 0, things, background)?;
+        drop(canvas);
         self.0.submit(None)?;
-        self.dont_wait()
+        self.dont_wait()?;
+        Ok(true)
     }
 
     /// Hand over a picture and carry on. Otherwise the graphics driver makes us stand still until the screen is ready, up to

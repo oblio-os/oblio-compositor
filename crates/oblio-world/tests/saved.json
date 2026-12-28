@@ -1,0 +1,199 @@
+{
+ "windows": [
+  {
+   "id": 1,
+   "process": 100,
+   "app": "konsole",
+   "title": "one",
+   "owner": null,
+   "draws_its_own_bar": true,
+   "desktop": 1,
+   "floats_at": {
+    "x": 400,
+    "y": 210,
+    "width": 600,
+    "height": 390
+   },
+   "pulled": {
+    "left": false,
+    "right": false,
+    "top": false,
+    "bottom": false
+   },
+   "tiled": true,
+   "maximised": false,
+   "fullscreen": false
+  },
+  {
+   "id": 2,
+   "process": 100,
+   "app": "konsole",
+   "title": "two",
+   "owner": null,
+   "draws_its_own_bar": true,
+   "desktop": 1,
+   "floats_at": {
+    "x": 400,
+    "y": 210,
+    "width": 600,
+    "height": 390
+   },
+   "pulled": {
+    "left": false,
+    "right": false,
+    "top": false,
+    "bottom": false
+   },
+   "tiled": true,
+   "maximised": false,
+   "fullscreen": false
+  },
+  {
+   "id": 3,
+   "process": 100,
+   "app": "kate",
+   "title": "three",
+   "owner": null,
+   "draws_its_own_bar": true,
+   "desktop": 1,
+   "floats_at": {
+    "x": 400,
+    "y": 210,
+    "width": 600,
+    "height": 390
+   },
+   "pulled": {
+    "left": false,
+    "right": false,
+    "top": false,
+    "bottom": false
+   },
+   "tiled": true,
+   "maximised": false,
+   "fullscreen": false
+  },
+  {
+   "id": 4,
+   "process": 100,
+   "app": "kate",
+   "title": "save?",
+   "owner": 2,
+   "draws_its_own_bar": true,
+   "desktop": 1,
+   "floats_at": {
+    "x": 400,
+    "y": 0,
+    "width": 600,
+    "height": 390
+   },
+   "pulled": {
+    "left": false,
+    "right": false,
+    "top": false,
+    "bottom": false
+   },
+   "tiled": false,
+   "maximised": false,
+   "fullscreen": false
+  },
+  {
+   "id": 5,
+   "process": 100,
+   "app": "foot",
+   "title": "four",
+   "owner": null,
+   "draws_its_own_bar": true,
+   "desktop": 2,
+   "floats_at": {
+    "x": 0,
+    "y": 5,
+    "width": 600,
+    "height": 390
+   },
+   "pulled": {
+    "left": false,
+    "right": false,
+    "top": false,
+    "bottom": false
+   },
+   "tiled": false,
+   "maximised": true,
+   "fullscreen": false
+  },
+  {
+   "id": 6,
+   "process": 100,
+   "app": "foot",
+   "title": "five",
+   "owner": null,
+   "draws_its_own_bar": true,
+   "desktop": 2,
+   "floats_at": {
+    "x": 200,
+    "y": 205,
+    "width": 600,
+    "height": 390
+   },
+   "pulled": {
+    "left": false,
+    "right": false,
+    "top": false,
+    "bottom": false
+   },
+   "tiled": false,
+   "maximised": false,
+   "fullscreen": false
+  }
+ ],
+ "next_id": 7,
+ "recent": [
+  2,
+  3,
+  4,
+  5,
+  6,
+  1
+ ],
+ "minimised": [
+  6
+ ],
+ "desktop": 1,
+ "desktops": {
+  "1": {
+   "tiles_new_windows": true,
+   "tiles": {
+    "all": {
+     "Pair": {
+      "side_by_side": true,
+      "share": 0.5,
+      "both": [
+       {
+        "Window": 1
+       },
+       {
+        "Pair": {
+         "side_by_side": false,
+         "share": 0.5,
+         "both": [
+          {
+           "Window": 2
+          },
+          {
+           "Window": 3
+          }
+         ]
+        }
+       }
+      ]
+     }
+    },
+    "order": [
+     1,
+     2,
+     3
+    ],
+    "rearranged": 0
+   }
+  }
+ }
+}

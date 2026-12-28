@@ -1,5 +1,5 @@
 mod common;
-use common::{draw_in, open};
+use common::*;
 use oblio_world::{Fit, Frame, Place, Shape, World};
 
 const FRAME: Frame = Frame { shape: Shape::Maximised, border: 2, bar: 32 };
@@ -17,12 +17,10 @@ fn a_maximised_or_fullscreen_window_fills_its_room_whatever_its_app_drew() {
     let mut world = World::new();
     let id = open(&mut world);
     // A maximised one stays as far from the edge as the tiles do.
-    for (change, edge) in
-        [(World::maximise as fn(&mut World, u64, bool), world.sizes.outer_gap), (World::fullscreen, 0)]
-    {
-        change(&mut world, id, true);
+    for (change, edge) in [(Maximise as fn(u64, bool) -> Action, world.choices().sizes.outer_gap), (Fullscreen, 0)] {
+        world.act(change(id, true));
         for screen in [(1280, 800), (700, 450), (2560, 1440)] {
-            world.arrange(screen, &[]);
+            arrange(&mut world, screen, &[]);
             draw_in(&mut world, id, (1276, 764));
             assert_eq!(world.shown(id), Some(world.screen().inside(edge)));
         }

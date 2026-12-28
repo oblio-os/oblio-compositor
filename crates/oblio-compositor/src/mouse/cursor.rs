@@ -7,15 +7,29 @@ use smithay::{
     wayland::compositor::with_states,
 };
 
-use super::{Held, Over};
-use crate::{app::Oblio, screen::Cursor};
+use super::{Mouse, Over, cursors::Cursors};
+use crate::{screen::Cursor, settings::CursorSettings};
 
-impl Oblio {
+impl Mouse {
+    pub fn use_theme(&mut self, theme: CursorSettings) {
+        self.cursors = Cursors::new(theme);
+    }
+
+    /// Some apps draw the cursor themselves. This is how they know which one, when they start.
+    pub fn theme_for_apps(&self) -> [(&'static str, String); 2] {
+        self.cursors.for_apps()
+    }
+
+    /// The app under it asked for this one.
+    pub fn app_wants(&mut self, cursor: CursorImageStatus) {
+        self.app_cursor = cursor;
+    }
+
     /// Which cursor it should be now. What you're doing with a window comes first, then what the app under it asks for.
-    pub fn cursor_status(&self) -> CursorImageStatus {
-        match (&self.mouse.held, &self.mouse.over, &self.mouse.app_cursor) {
-            (Some(Held::Window(Grip::Window { .. })), ..) => CursorImageStatus::Named(CursorIcon::Grabbing),
-            (Some(Held::Window(Grip::Edges { edges, .. })), ..) | (None, Over::Edge(_, edges), _) => {
+    pub fn status(&self, holding: Option<&Grip>) -> CursorImageStatus {
+        match (holding, &self.over, &self.app_cursor) {
+            (Some(Grip::Window { .. }), ..) => CursorImageStatus::Named(CursorIcon::Grabbing),
+            (Some(Grip::Edges { edges, .. }), ..) | (None, Over::Edge(_, edges), _) => {
                 CursorImageStatus::Named(arrow(*edges))
             }
             (.., CursorImageStatus::Surface(surface)) if !surface.alive() => CursorImageStatus::default_named(),
@@ -24,15 +38,15 @@ impl Oblio {
     }
 
     /// The cursor as we draw it, with its tip exactly where the mouse is.
-    pub fn cursor(&mut self) -> Cursor {
-        let mouse = self.mouse.at.to_i32_round();
-        self.mouse.next_look = None;
-        match self.cursor_status() {
+    pub fn cursor(&mut self, holding: Option<&Grip>) -> Cursor {
+        let at = self.at.to_i32_round();
+        self.next_look = None;
+        match self.status(holding) {
             CursorImageStatus::Hidden => Cursor::Hidden,
-            CursorImageStatus::Named(icon) => match self.mouse.cursors.image(icon) {
+            CursorImageStatus::Named(icon) => match self.cursors.image(icon) {
                 Some((image, lasts)) => {
-                    self.mouse.next_look = lasts.map(|lasts| Instant::now() + lasts);
-                    Cursor::Theme { picture: image.picture, corner: mouse - image.tip }
+                    self.next_look = lasts.map(|lasts| Instant::now() + lasts);
+                    Cursor::Theme { picture: image.picture, corner: at - image.tip }
                 }
                 None => Cursor::NoTheme(icon),
             },
@@ -41,9 +55,14 @@ impl Oblio {
                     let about = states.data_map.get::<CursorImageSurfaceData>();
                     about.and_then(|about| about.lock().ok()).map(|about| about.hotspot).unwrap_or_default()
                 });
-                Cursor::App { surface, corner: mouse - tip }
+                Cursor::App { surface, corner: at - tip }
             }
         }
+    }
+
+    /// When a cursor that moves looks different.
+    pub fn next_look(&self) -> Option<Instant> {
+        self.next_look
     }
 }
 

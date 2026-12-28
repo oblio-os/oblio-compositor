@@ -1,5 +1,5 @@
 mod common;
-use common::open_undrawn;
+use common::*;
 use oblio_world::World;
 
 fn open(world: &mut World, app: &str, draws_its_own_bar: bool) -> u64 {
@@ -15,13 +15,13 @@ fn an_app_with_its_own_choice_ignores_what_you_set_for_all() {
     let (changed, follows) = (open(&mut world, "terminal", false), open(&mut world, "editor", false));
 
     // On for one app, and then for all.
-    assert_eq!(world.switch_title_bar(changed), Some(("terminal".into(), true)));
+    world.act(SwitchTitleBar(changed));
     assert_eq!((world.has_title_bar(changed), world.has_title_bar(follows)), (true, false));
-    assert!(world.switch_all_title_bars());
+    world.act(SwitchAllTitleBars);
     assert_eq!((world.has_title_bar(changed), world.has_title_bar(follows)), (true, true));
 
     // Off for that app, while it's on for all.
-    assert_eq!(world.switch_title_bar(changed), Some(("terminal".into(), false)));
+    world.act(SwitchTitleBar(changed));
     assert_eq!((world.has_title_bar(changed), world.has_title_bar(follows)), (false, true));
 
     // Its next window remembers.
@@ -32,10 +32,10 @@ fn an_app_with_its_own_choice_ignores_what_you_set_for_all() {
 #[test]
 fn no_second_bar_on_an_app_that_draws_its_own_unless_you_ask() {
     let mut world = World::new();
-    world.title_bars.all = true;
+    choose(&mut world, |choices| choices.title_bars.all = true);
     let id = open(&mut world, "files", true);
     assert!(!world.has_title_bar(id));
-    world.switch_title_bar(id);
+    world.act(SwitchTitleBar(id));
     assert!(world.has_title_bar(id));
 }
 
@@ -43,6 +43,6 @@ fn no_second_bar_on_an_app_that_draws_its_own_unless_you_ask() {
 fn an_app_without_a_name_cannot_have_a_choice() {
     let mut world = World::new();
     let id = open(&mut world, "", false);
-    assert_eq!(world.switch_title_bar(id), None);
-    assert!(world.title_bars.apps.is_empty());
+    world.act(SwitchTitleBar(id));
+    assert!(world.choices().title_bars.apps.is_empty());
 }

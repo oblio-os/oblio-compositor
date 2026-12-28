@@ -80,7 +80,8 @@ fn along((start, length): (i32, i32), size: i32, near: (bool, i32), far: (bool, 
 
 /// Where every panel goes, and the room that's left for windows. The ones at the top and bottom come first, and the ones on the
 /// sides fit between them.
-pub fn arrange(screen: Place, panels: &[Panel]) -> (Vec<Place>, Place) {
+pub fn arrange((width, height): (i32, i32), panels: &[Panel]) -> (Vec<Place>, Place) {
+    let screen = Place { x: 0, y: 0, width, height };
     let mut room = screen;
     let mut places = vec![screen; panels.len()];
     let keeps_room = |panel: &Panel| match (panel.keeps, panel.side()) {

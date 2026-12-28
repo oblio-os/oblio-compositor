@@ -23,7 +23,7 @@ impl Fonts {
         };
         self.family = names.into_iter().find(installed);
         if self.family.is_none() {
-            eprintln!("the font {name} isn't installed, so you get another one");
+            oblio_say::say!("the font {name} isn't installed, so you get another one");
         }
 
         // The only sure way to know which font we get is to write something with it.

@@ -1,7 +1,10 @@
 // What the tests have in common: apps that do what they're told, and a mouse.
 #![allow(dead_code)]
 
-use oblio_world::{Drawn, Edges, Place, World};
+pub use oblio_world::Action::{self, *};
+#[allow(unused_imports)]
+pub use oblio_world::Event::*;
+use oblio_world::{Choices, Drawn, Edges, Panel, Place, World};
 
 pub const NONE: Edges = Edges { left: false, right: false, top: false, bottom: false };
 pub const LEFT: Edges = Edges { left: true, ..NONE };
@@ -14,9 +17,23 @@ pub const RIGHT_BOTTOM: Edges = Edges { right: true, ..BOTTOM };
 /// A screen of 1000 x 600, and windows without a border: then their places are easy to read.
 pub fn world() -> World {
     let mut world = World::new();
-    world.arrange((1000, 600), &[]);
-    world.sizes.border = 0;
+    arrange(&mut world, (1000, 600), &[]);
+    choose(&mut world, |choices| choices.sizes.border = 0);
     world
+}
+
+/// The screen has this size, and these are on it. Returns where each of them goes.
+pub fn arrange(world: &mut World, size: (i32, i32), panels: &[Panel]) -> Vec<Place> {
+    let (places, space) = oblio_world::arrange(size, panels);
+    world.resize_screen(size, space);
+    places
+}
+
+/// Change something in the settings.
+pub fn choose(world: &mut World, change: impl FnOnce(&mut Choices)) {
+    let mut choices = world.choices().clone();
+    change(&mut choices);
+    world.choose(choices);
 }
 
 /// Where the mouse can be on that screen.
@@ -65,16 +82,26 @@ pub fn draw_in(world: &mut World, id: u64, size: (i32, i32)) {
 
 /// Pull some edges of a window by this much, and let go.
 pub fn pull(world: &mut World, id: u64, edges: Edges, by: (i32, i32)) {
-    if let Some(grip) = world.grab_edges(id, edges, (0.0, 0.0)) {
-        world.drag(grip, (by.0.into(), by.1.into()));
+    world.act(GrabEdges(id, edges, (0.0, 0.0)));
+    if world.holding().is_some() {
+        world.act(DragTo((by.0.into(), by.1.into())));
+        world.act(LetGo);
         draw(world);
     }
 }
 
-/// Drag a window by this much, and let go.
+/// Drag a window by this much, and let go. The mouse ends in the middle, far from the edges of the screen, because those do more.
 pub fn drag(world: &mut World, id: u64, by: (i32, i32)) {
-    let grip = world.grab(id, (500.0, 300.0)).unwrap();
-    world.drag(grip, (500.0 + f64::from(by.0), 300.0 + f64::from(by.1)));
+    let start = (MIDDLE.0 - f64::from(by.0), MIDDLE.1 - f64::from(by.1));
+    hold(world, Grab(id, start));
+    world.act(DragTo(MIDDLE));
+    world.act(LetGo);
+}
+
+/// This is about something that you hold after it.
+pub fn hold(world: &mut World, action: Action) {
+    world.act(action.clone());
+    assert!(world.holding().is_some(), "you hold nothing after {action:?}");
 }
 
 pub fn place(x: i32, y: i32, width: i32, height: i32) -> Option<Place> {

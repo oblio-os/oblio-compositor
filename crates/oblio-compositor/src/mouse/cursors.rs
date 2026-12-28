@@ -5,6 +5,7 @@ use std::{
     collections::HashMap,
     fs,
     path::PathBuf,
+    rc::Rc,
     time::{Duration, Instant},
 };
 
@@ -26,7 +27,7 @@ const SYSTEM: &str = "default";
 /// One picture of a cursor.
 #[derive(Clone)]
 pub struct CursorImage {
-    pub picture: MemoryRenderBuffer,
+    pub picture: Rc<MemoryRenderBuffer>,
     /// The spot in the picture that points, like the tip of the arrow.
     pub tip: Point<i32, Logical>,
     /// How long you see it before the next one.
@@ -47,7 +48,7 @@ impl Cursors {
     pub fn new(settings: CursorSettings) -> Self {
         let themes = [CursorTheme::load(&settings.theme), CursorTheme::load(SYSTEM)];
         if settings.theme != SYSTEM && file(&themes[0], CursorIcon::Default).is_none() {
-            eprintln!("settings: there's no cursor theme called {:?}, so you get the system's", settings.theme);
+            oblio_say::say!("settings: there's no cursor theme called {:?}, so you get the system's", settings.theme);
         }
         Self { settings, themes, loaded: HashMap::new(), start: Instant::now() }
     }
@@ -78,7 +79,7 @@ fn read(themes: &[CursorTheme], icon: CursorIcon, size: i32) -> Option<Vec<Curso
 fn picture(image: &Image) -> CursorImage {
     let (size, format) = ((image.width as i32, image.height as i32), Fourcc::Argb8888);
     CursorImage {
-        picture: MemoryRenderBuffer::from_slice(&image.pixels_rgba, format, size, 1, Transform::Normal, None),
+        picture: MemoryRenderBuffer::from_slice(&image.pixels_rgba, format, size, 1, Transform::Normal, None).into(),
         tip: (image.xhot as i32, image.yhot as i32).into(),
         // Some themes say 0. That can't keep us drawing all the time.
         lasts: Duration::from_millis(image.delay.max(16).into()),

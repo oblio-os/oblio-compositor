@@ -1,12 +1,14 @@
 use std::f64::consts::PI;
 
-use crate::{Place, Shape, Side, World};
+use serde::{Deserialize, Serialize};
+
+use crate::{Place, Shape, Side, state::State};
 
 /// A floating window is on that side when it's at most this far from straight ahead. Every window is on some side of another.
 const AHEAD: f64 = 0.3 * PI;
 
 /// The way you went with the arrows while you held the key. Letting go of it, or using a window in another way, ends it.
-#[derive(Clone)]
+#[derive(Clone, Serialize, Deserialize)]
 pub(crate) struct Path {
     here: Stop,
     /// Where you came from, and to which side you went there. The last one at the end.
@@ -14,7 +16,7 @@ pub(crate) struct Path {
 }
 
 /// A window on the path.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Serialize, Deserialize)]
 struct Stop {
     window: u64,
     /// Where it was then.
@@ -33,10 +35,10 @@ impl Path {
 
 // Going from window to window with the arrows: straight ahead, from the middle of the window in use. Everything here is turned
 // first, so that "ahead" is always to the right.
-impl World {
+impl State {
     /// Use the window on this side of the one in use. If you just came from there, you go back. From a tile you go to a tile, and
     /// from a floating window to a floating one. If there's nothing, you stay. Only windows that you can see count.
-    pub fn use_neighbour(&mut self, side: Side) {
+    pub(crate) fn use_neighbour(&mut self, side: Side) {
         if let Some(path) = self.path_to(side) {
             self.use_window(path.here.window);
             self.path = Some(path);
@@ -69,9 +71,10 @@ impl World {
         Some(path)
     }
 
-    /// You let go of the key: the next arrow starts from the middle of the window in use.
-    pub fn end_path(&mut self) {
+    /// You let go of the key: the next arrow starts from the middle of the window in use, or resizes it from the right or the bottom.
+    pub(crate) fn end_path(&mut self) {
         self.path = None;
+        self.arrow_edges = None;
     }
 
     /// The other windows that you can see, tiled or floating like this one, and their places.
@@ -97,12 +100,17 @@ impl World {
         self.shown(id).filter(|_| self.shape(id) == Shape::Normal).or(self.place(id))
     }
 
-    /// Of the tiles that touch this one there, the one that the line runs into. In the gap between two, it's the first.
+    /// Of the tiles that touch this one there, the one that the line runs into. In the gap between two, it's the first. If only
+    /// something empty is there, it's the next one after that, and of several the one nearest to the line.
     fn next_tile(&self, from: Place, at: i32, others: impl Iterator<Item = (u64, Place)>) -> Option<(u64, Place)> {
-        let gap = self.sizes.inner_gap;
+        let gap = self.choices.sizes.inner_gap;
+        let ahead: Vec<_> = others.filter(|(_, tile)| tile.x >= from.x + from.width).collect();
         let touches = |tile: &Place| tile.x == from.x + from.width + gap && shared(from, *tile).is_some();
-        let touching = others.filter(|(_, tile)| touches(tile));
-        touching.filter(|(_, tile)| at < tile.y + tile.height + gap.max(1)).min_by_key(|(_, tile)| tile.y)
+        let touching = ahead.iter().filter(|(_, tile)| touches(tile));
+        let next = touching.filter(|(_, tile)| at < tile.y + tile.height + gap.max(1)).min_by_key(|(_, tile)| tile.y);
+        let aside = |tile: &Place| (tile.y - at).max(at - tile.y - tile.height).max(0);
+        next.or_else(|| ahead.iter().min_by_key(|(_, tile)| (shared(from, *tile).is_none(), tile.x, aside(tile))))
+            .copied()
     }
 }
 

@@ -1,50 +1,63 @@
-use std::{error::Error, mem};
+use std::{error::Error, mem, time::Instant};
 
 use oblio_world::Fit;
 use smithay::{
+    backend::allocator::dmabuf::Dmabuf,
     backend::renderer::{
-        Frame, Renderer,
-        element::{
-            Kind, RenderElement,
-            memory::MemoryRenderBufferRenderElement,
-            surface::{WaylandSurfaceRenderElement, render_elements_from_surface_tree},
-            utils::RescaleRenderElement,
-        },
-        gles::{GlesError, GlesFrame, GlesRenderer},
+        ImportDma,
+        element::{Kind, memory::MemoryRenderBufferRenderElement},
+        gles::GlesError,
         utils::import_surface_tree,
     },
     reexports::wayland_server::protocol::wl_surface::WlSurface,
-    utils::{Logical, Physical, Point, Rectangle, Size},
+    utils::{Logical, Physical, Point, Size},
 };
 
 use super::{
-    border::{Border, BorderPrograms},
+    border::{Border, Outline, Programs},
+    canvas::Canvas,
     cursor::Cursor,
+    fill::{Fills, Whose},
+    part::Part,
+    thing::{Thing, things_of},
 };
 use crate::{
-    host::Host,
+    host::{Card, Host},
     theme::Theme,
     title_bar::{Painter, TitleBar},
 };
 
+/// Everything that makes a picture what it is. Two that are equal look the same, as long as no app has drawn something new.
+#[derive(PartialEq)]
+pub struct Look {
+    pub size: Size<i32, Physical>,
+    pub theme: Theme,
+    pub scene: Scene,
+    pub cursor: Cursor,
+}
+
 /// All there is to draw, everywhere the one in front first.
+#[derive(PartialEq)]
 pub struct Scene {
     /// In front of the windows, like bars and their menus.
     pub front: Vec<Drawing>,
     pub windows: Vec<Picture>,
     /// Windows that are gone, but still on the screen until others fill their place.
     pub leaving: Vec<u64>,
+    pub outline: Option<Outline>,
     /// Behind them, like the wallpaper.
     pub back: Vec<Drawing>,
 }
 
 /// What a program drew, and where it goes. We put nothing around it.
+#[derive(PartialEq)]
 pub struct Drawing {
     pub surface: WlSurface,
     pub fit: Fit,
 }
 
 /// An app's window: what it drew, where that goes, and what we draw around it.
+#[derive(PartialEq)]
 pub struct Picture {
     pub window: u64,
     pub surface: WlSurface,
@@ -57,31 +70,27 @@ pub struct Picture {
     pub popups: Vec<Drawing>,
 }
 
-/// What a program drew, in its place.
-type Part = RescaleRenderElement<WaylandSurfaceRenderElement<GlesRenderer>>;
-
-/// A window in its place, ready to be drawn.
+/// A window, ready to be drawn.
 struct Ready {
     window: u64,
-    parts: Vec<Part>,
-    border: Border,
-    bar: Option<MemoryRenderBufferRenderElement<GlesRenderer>>,
-    popups: Vec<Part>,
+    /// The one in front first.
+    things: Vec<Thing>,
 }
 
 /// Draws on what we run on.
 pub struct Screen {
     host: Host,
     painter: Painter,
-    borders: BorderPrograms,
+    programs: Programs,
+    fills: Fills,
     /// The windows in the last picture, with everything it takes to draw them again. Also when their app is gone.
     last: Vec<Ready>,
 }
 
 impl Screen {
     pub fn new(mut host: Host) -> Result<Self, GlesError> {
-        let borders = BorderPrograms::new(host.renderer())?;
-        Ok(Self { host, borders, painter: Painter::new(), last: Vec::new() })
+        let programs = Programs::new(host.renderer())?;
+        Ok(Self { host, programs, fills: Fills::default(), painter: Painter::new(), last: Vec::new() })
     }
 
     /// How big it is at this moment. It can change any time.
@@ -98,9 +107,35 @@ impl Screen {
         self.host.is_ready()
     }
 
+    /// When it's time to stop waiting for that.
+    pub fn too_long_at(&self) -> Option<Instant> {
+        self.host.too_long_at()
+    }
+
+    /// Stop waiting when it's time. Returns whether the last picture may be gone because of it.
+    pub fn starts_over(&mut self, now: Instant) -> bool {
+        self.host.starts_over(now)
+    }
+
     /// We draw the cursor ourselves, so the desktop we run in must hide its own. Unless we have none.
-    pub fn hide_other_cursor(&self, cursor: &Cursor) {
+    fn hide_other_cursor(&self, cursor: &Cursor) {
         self.host.set_other_cursor(if let Cursor::NoTheme(icon) = cursor { Some(*icon) } else { None });
+    }
+
+    /// The graphics card that draws, if it's a real one. An app can draw on it too, and hand over the result as it is.
+    pub fn card(&mut self) -> Option<Card> {
+        self.host.card()
+    }
+
+    /// What a test sees of it.
+    #[cfg(test)]
+    pub fn nowhere(&mut self) -> Option<&mut crate::host::Nowhere> {
+        if let Host::Nowhere(nowhere) = &mut self.host { Some(nowhere) } else { None }
+    }
+
+    /// Can the card read this picture that an app drew on it?
+    pub fn read(&mut self, picture: &Dmabuf) -> Result<(), GlesError> {
+        self.host.renderer().import_dmabuf(picture, None).map(drop)
     }
 
     /// Give the graphics card what an app drew. That's the slow part of drawing, and it doesn't depend on the screen's size.
@@ -108,96 +143,79 @@ impl Screen {
         import_surface_tree(self.host.renderer(), surface)
     }
 
-    /// Draw everything, from back to front, with the cursor on top.
-    pub fn draw(
-        &mut self,
-        size: Size<i32, Physical>,
-        theme: &Theme,
-        scene: &Scene,
-        cursor: &Cursor,
-    ) -> Result<(), Box<dyn Error>> {
-        let mut ready = self.prepare(theme, &scene.windows)?;
+    /// Show this. Only what's different from the last picture is drawn. Returns whether there was anything.
+    pub fn draw(&mut self, look: &Look) -> Result<bool, Box<dyn Error>> {
+        let Look { size, theme, scene, cursor } = look;
+        self.hide_other_cursor(cursor);
+        self.fills.next_picture();
+        let canvas = Canvas { size: *size, turned: self.host.turned() };
+        let mut windows = self.windows(theme, scene, canvas)?;
         // They're behind the others: those are in front of where it was, or don't touch it.
-        ready.extend(mem::take(&mut self.last).into_iter().filter(|old| scene.leaving.contains(&old.window)));
-        let (front, back) = (self.parts(&scene.front), self.parts(&scene.back));
-        let cursor = cursor.prepare(self.host.renderer())?;
-        let turned = self.host.turned();
-        let done = {
-            let (renderer, mut canvas) = self.host.canvas()?;
-            let mut frame = renderer.render(&mut canvas, size, turned)?;
-            frame.clear(theme.background, &[Rectangle::from_size(size)])?;
-            for part in back.iter().rev() {
-                draw_part(&mut frame, part)?;
-            }
-            for Ready { parts, border, bar, popups, .. } in ready.iter().rev() {
-                self.borders.draw(&mut frame, border, size, turned)?;
-                self.borders.cut(&mut frame, border, size, turned);
-                for part in parts.iter().rev() {
-                    draw_part(&mut frame, part)?;
-                }
-                if let Some(bar) = bar {
-                    draw_part(&mut frame, bar)?;
-                }
-                self.borders.stop_cutting(&mut frame);
-                // A popup may stick out of its window.
-                for part in popups.iter().rev() {
-                    draw_part(&mut frame, part)?;
-                }
-            }
-            for part in front.iter().rev() {
-                draw_part(&mut frame, part)?;
-            }
-            cursor.draw(&mut frame)?;
-            frame.finish()?
-        };
-        self.last = ready;
-        self.host.show(done)
+        windows.extend(mem::take(&mut self.last).into_iter().filter(|old| scene.leaving.contains(&old.window)));
+
+        let cursor = cursor.things(self.host.renderer())?;
+        let (front, back) = (self.drawings(&scene.front), self.drawings(&scene.back));
+        let between = windows.iter().flat_map(|window| &window.things);
+        let everything: Vec<&Thing> = cursor.iter().chain(&front).chain(between).chain(&back).collect();
+        let shown = self.host.show(&everything, theme.background)?;
+        self.last = windows;
+        Ok(shown)
     }
 
-    /// Put everything in its place, and paint the title bars that changed.
-    fn prepare(&mut self, theme: &Theme, pictures: &[Picture]) -> Result<Vec<Ready>, GlesError> {
-        let mut ready = Vec::new();
-        for Picture { window, surface, skip, fit, border, bar, popups } in pictures {
-            let popups = self.parts(popups);
-            let renderer = self.host.renderer();
-            let parts = parts_of(renderer, surface, fit, *skip);
-            let bar = bar.as_ref().map(|bar| {
-                let picture = self.painter.picture(bar, theme);
-                let corner = (f64::from(bar.place.x), f64::from(bar.place.y));
-                let kind = Kind::Unspecified;
-                MemoryRenderBufferRenderElement::from_buffer(renderer, corner, &picture, None, None, None, kind)
-            });
-            ready.push(Ready { window: *window, parts, border: *border, bar: bar.transpose()?, popups });
+    /// Put every window in its place, and paint the title bars that changed.
+    fn windows(&mut self, theme: &Theme, scene: &Scene, canvas: Canvas) -> Result<Vec<Ready>, GlesError> {
+        let mut windows = Vec::new();
+        for picture in &scene.windows {
+            let outline = scene.outline.filter(|outline| outline.window == picture.window);
+            let things = self.things(theme, picture, outline, canvas)?;
+            windows.push(Ready { window: picture.window, things });
         }
-        let windows: Vec<u64> = pictures.iter().filter_map(|picture| Some(picture.bar.as_ref()?.window)).collect();
-        self.painter.keep_only(&windows);
-        Ok(ready)
+        let bars = scene.windows.iter().filter_map(|picture| Some(picture.bar.as_ref()?.window));
+        self.painter.keep_only(&bars.collect::<Vec<u64>>());
+        Ok(windows)
     }
 
-    fn parts(&mut self, drawings: &[Drawing]) -> Vec<Part> {
+    /// All there is of a window, the one in front first. The outline is behind it.
+    fn things(
+        &mut self,
+        theme: &Theme,
+        picture: &Picture,
+        outline: Option<Outline>,
+        canvas: Canvas,
+    ) -> Result<Vec<Thing>, GlesError> {
+        let Picture { window, surface, skip, fit, border, bar, popups } = picture;
+        // A popup may stick out of its window. The rest may not.
+        let mut things = self.drawings(popups);
+        let corners = Some(self.programs.corners(border, canvas));
         let renderer = self.host.renderer();
-        drawings
-            .iter()
-            .flat_map(|Drawing { surface, fit }| parts_of(renderer, surface, fit, Point::default()))
-            .collect()
+        if let Some(bar) = bar {
+            let painted = self.painter.picture(bar, theme);
+            let (corner, kind) = ((f64::from(bar.place.x), f64::from(bar.place.y)), Kind::Unspecified);
+            let picture =
+                MemoryRenderBufferRenderElement::from_buffer(renderer, corner, &painted, None, None, None, kind)?;
+            things.push(Thing::Ours(Part { picture, stretched: false, corners: corners.clone() }));
+        }
+        // Where the part that counts starts.
+        let start = (fit.start.0 - skip.x, fit.start.1 - skip.y);
+        for mut thing in things_of(renderer, surface, &Fit { start, ..*fit }, Kind::Unspecified) {
+            if let Thing::Apps(part) = &mut thing {
+                part.corners.clone_from(&corners);
+            }
+            things.push(thing);
+        }
+        let mut fill =
+            |whose, shape| things.push(Thing::Fill(self.fills.fill(whose, shape, &self.programs.fill, canvas)));
+        fill(Whose::Window(*window), border.shape());
+        if let Some(Outline { border, .. }) = outline {
+            fill(Whose::Outline, border.shape());
+            fill(Whose::InsideOutline, border.inside());
+        }
+        Ok(things)
     }
-}
 
-/// What a program drew, put in its place. Skip is where the part that counts starts in it.
-fn parts_of(renderer: &mut GlesRenderer, surface: &WlSurface, fit: &Fit, skip: Point<i32, Logical>) -> Vec<Part> {
-    let corner = Point::from(fit.corner);
-    let start = corner + Point::from(fit.start) - skip.to_physical(1);
-    let parts: Vec<WaylandSurfaceRenderElement<GlesRenderer>> =
-        render_elements_from_surface_tree(renderer, surface, start, 1.0, 1.0, Kind::Unspecified);
-    parts.into_iter().map(|part| RescaleRenderElement::from_element(part, corner, fit.stretch)).collect()
-}
-
-/// Draw one picture as if every pixel may be see-through. Where the app says it isn't, the graphics card would take a shortcut,
-/// and that would leave black corners.
-pub(super) fn draw_part(
-    frame: &mut GlesFrame<'_, '_>,
-    part: &impl RenderElement<GlesRenderer>,
-) -> Result<(), GlesError> {
-    let place = part.geometry(1.0.into());
-    part.draw(frame, part.src(), place, &[Rectangle::from_size(place.size)], &[])
+    fn drawings(&mut self, drawings: &[Drawing]) -> Vec<Thing> {
+        let renderer = self.host.renderer();
+        let things = |drawing: &Drawing| things_of(renderer, &drawing.surface, &drawing.fit, Kind::Unspecified);
+        drawings.iter().flat_map(things).collect()
+    }
 }

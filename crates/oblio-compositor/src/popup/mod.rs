@@ -5,4 +5,6 @@ mod menu;
 mod place;
 mod popups;
 
-pub use popups::Popups;
+pub use menu::MadeFor;
+pub use place::place;
+pub use popups::{Owner, Popups, popups_of};

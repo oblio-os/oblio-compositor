@@ -19,7 +19,7 @@ fn windows(tiled: &[bool]) -> World {
 fn add(world: &mut World, tile: bool) -> u64 {
     let id = open(world);
     if (world.shape(id) == Shape::Tiled) != tile {
-        world.switch_tiled(id);
+        world.act(SwitchTiled(id));
     }
     draw(world);
     id
@@ -28,11 +28,11 @@ fn add(world: &mut World, tile: bool) -> u64 {
 /// A window that arrives as a tile, or floating. That's another way than switching it after it came.
 fn arrive(world: &mut World, tile: bool) -> u64 {
     if tile {
-        world.switch_mode();
+        world.act(SwitchMode);
     }
     let id = open(world);
     if tile {
-        world.switch_mode();
+        world.act(SwitchMode);
     }
     id
 }
@@ -47,22 +47,22 @@ fn a_maximised_window_is_over_the_tiles_and_under_the_floating_ones() {
     let mut world = windows(&[true, true, false, false]);
     assert_eq!(world.visible(), [4, 3, 2, 1]);
     for tile_or_floating in [1, 3] {
-        world.use_window(tile_or_floating);
-        world.maximise(tile_or_floating, true);
+        world.act(Use(tile_or_floating));
+        world.act(Maximise(tile_or_floating, true));
         draw(&mut world);
         assert_eq!(world.shown(tile_or_floating), Some(TILED_SPACE));
         let floating: Vec<u64> = [4, 3].into_iter().filter(|id| *id != tile_or_floating).collect();
         assert_eq!(world.visible(), [floating, vec![tile_or_floating]].concat());
-        world.maximise(tile_or_floating, false);
+        world.act(Maximise(tile_or_floating, false));
         draw(&mut world);
     }
     // Using a tile doesn't bring it in front of what floats, and you can still click that.
-    world.use_window(1);
+    world.act(Use(1));
     assert_eq!((world.last_used(), world.visible()), (Some(1), vec![3, 4, 1, 2]));
     let Place { x, y, .. } = world.place(3).unwrap();
     assert_eq!(world.window_at(x + 5, y + 5), Some(3));
     // Only a fullscreen one is over everything.
-    world.fullscreen(1, true);
+    world.act(Fullscreen(1, true));
     draw(&mut world);
     assert_eq!((world.visible(), world.shown(1)), (vec![1], Some(world.screen())));
 }
@@ -72,7 +72,7 @@ fn only_a_new_tile_sends_a_maximised_window_back_to_its_place() {
     for tile in [true, false] {
         let mut world = windows(&[true, tile]);
         let floats_at = world.place(2);
-        world.maximise(2, true);
+        world.act(Maximise(2, true));
         draw(&mut world);
         let new = arrive(&mut world, false);
         assert_eq!((world.shape(2), world.visible()), (Shape::Maximised, vec![new, 2]));
@@ -87,11 +87,11 @@ fn the_next_one_that_you_maximise_takes_over() {
     for (first, second) in [(true, false), (false, false), (true, true), (false, true)] {
         let mut world = windows(&[true, first, second]);
         let before = world.place(2);
-        world.use_window(2);
-        world.maximise(2, true);
+        world.act(Use(2));
+        world.act(Maximise(2, true));
         draw(&mut world);
-        world.use_window(3);
-        world.maximise(3, true);
+        world.act(Use(3));
+        world.act(Maximise(3, true));
         draw(&mut world);
         assert_eq!((world.shape(2), world.place(2)), (own_shape(first), before), "{first} {second}");
         assert_eq!((world.shape(3), world.place(3)), (Shape::Maximised, Some(TILED_SPACE)));
@@ -106,20 +106,20 @@ fn a_fullscreen_window_gets_maximised_whatever_appears() {
         let appear: [fn(&mut World) -> u64; 3] = [
             |world| arrive(world, false),
             |world| {
-                world.use_window(1);
+                world.act(Use(1));
                 1
             },
             |world| {
-                world.bring_back_last();
+                world.act(BringBackLast);
                 2
             },
         ];
         for appear in appear {
             // 1 and 2 float, and 2 is minimised.
             let mut world = windows(&[false, false, true, tile]);
-            world.minimise(2);
+            world.act(Minimise(2));
             let before = world.place(4);
-            world.switch_fullscreen(4);
+            world.act(SwitchFullscreen(4));
             draw(&mut world);
             assert_eq!(world.visible(), [4]);
             let new = appear(&mut world);
@@ -127,12 +127,12 @@ fn a_fullscreen_window_gets_maximised_whatever_appears() {
             assert_eq!((world.shape(4), world.place(4)), (Shape::Maximised, Some(TILED_SPACE)));
             assert_eq!(world.visible().first(), Some(&new));
             // And from there it goes back like any other.
-            world.maximise(4, false);
+            world.act(Maximise(4, false));
             assert_eq!((world.shape(4), world.place(4)), (own_shape(tile), before));
         }
         // A tile would be behind it then, so it goes all the way back.
         let mut world = windows(&[true, tile]);
-        world.switch_fullscreen(2);
+        world.act(SwitchFullscreen(2));
         draw(&mut world);
         arrive(&mut world, true);
         assert_eq!(world.shape(2), own_shape(tile));
@@ -142,10 +142,10 @@ fn a_fullscreen_window_gets_maximised_whatever_appears() {
 #[test]
 fn a_fullscreen_window_that_gets_maximised_takes_over_from_the_one_that_was() {
     let mut world = windows(&[true, false]);
-    world.use_window(1);
-    world.maximise(1, true);
-    world.use_window(2);
-    world.fullscreen(2, true);
+    world.act(Use(1));
+    world.act(Maximise(1, true));
+    world.act(Use(2));
+    world.act(Fullscreen(2, true));
     draw(&mut world);
     // Until something appears, 1 is still maximised behind it.
     assert_eq!((world.shape(1), world.visible()), (Shape::Maximised, vec![2]));
@@ -158,17 +158,17 @@ fn a_fullscreen_window_that_gets_maximised_takes_over_from_the_one_that_was() {
 #[test]
 fn using_a_tile_that_is_hidden_shows_it() {
     let mut world = windows(&[true, true]);
-    world.maximise(2, true);
+    world.act(Maximise(2, true));
     draw(&mut world);
-    world.use_previous();
+    world.act(UsePrevious);
     assert_eq!((world.last_used(), world.shape(2)), (Some(1), Shape::Tiled));
     // One that's minimised or on another desktop hides nothing, so it stays what it is.
-    world.maximise(1, true);
-    world.minimise(1);
-    world.use_window(2);
+    world.act(Maximise(1, true));
+    world.act(Minimise(1));
+    world.act(Use(2));
     assert_eq!(world.shape(1), Shape::Maximised);
-    world.bring_back_last();
-    world.go_to(DesktopNumber(2));
+    world.act(BringBackLast);
+    world.act(GoTo(DesktopNumber(2)));
     arrive(&mut world, true);
     assert_eq!(world.shape(1), Shape::Maximised);
 }
@@ -176,11 +176,11 @@ fn using_a_tile_that_is_hidden_shows_it() {
 #[test]
 fn an_app_cant_hide_the_window_that_you_use() {
     let mut world = windows(&[true, true, true]);
-    world.maximise(1, true);
-    world.fullscreen(2, true);
+    world.act(Maximise(1, true));
+    world.act(Fullscreen(2, true));
     assert_eq!([1, 2, 3].map(|id| world.shape(id)), [Shape::Tiled; 3]);
     let mut world = windows(&[false, false]);
-    world.fullscreen(1, true);
+    world.act(Fullscreen(1, true));
     draw(&mut world);
     assert_eq!((world.shape(1), world.visible()), (Shape::Maximised, vec![2, 1]));
 }
@@ -195,11 +195,11 @@ fn draws(world: &mut World, id: u64) {
 fn while_windows_change_nothing_disappears_for_a_moment() {
     // 1 floats and is maximised, 2 and 3 float over it.
     let mut world = windows(&[false, false, false]);
-    world.use_window(1);
-    world.maximise(1, true);
+    world.act(Use(1));
+    world.act(Maximise(1, true));
     draw(&mut world);
-    world.use_window(2);
-    world.maximise(2, true);
+    world.act(Use(2));
+    world.act(Maximise(2, true));
     // 1 is still big, and stays behind until it's small. 2 is still small, and in front.
     assert_eq!(world.visible(), [2, 3, 1]);
     draws(&mut world, 2);
@@ -208,8 +208,8 @@ fn while_windows_change_nothing_disappears_for_a_moment() {
     draws(&mut world, 1);
     assert_eq!(world.visible(), [1, 3, 2]);
     // 3 becomes a tile, so 2 makes way. You keep seeing 3 while they draw.
-    world.use_window(3);
-    world.switch_tiled(3);
+    world.act(Use(3));
+    world.act(SwitchTiled(3));
     assert_eq!(world.visible(), [3, 1, 2]);
     draw(&mut world);
     assert_eq!(world.visible(), [2, 1, 3]);
@@ -218,9 +218,9 @@ fn while_windows_change_nothing_disappears_for_a_moment() {
 #[test]
 fn a_slow_app_never_hides_what_you_use() {
     for tile in [true, false] {
-        for change in [World::maximise, World::fullscreen] {
+        for change in [Maximise, Fullscreen] {
             let mut world = windows(&[true, true]);
-            change(&mut world, 2, true);
+            world.act(change(2, true));
             draw(&mut world);
             let new = arrive(&mut world, tile);
             // 2 draws nothing new, so it's still big.
@@ -237,11 +237,11 @@ fn a_hidden_tile_draws_its_new_size_first_and_then_rests() {
     for _ in 0..3 {
         arrive(&mut world, true);
     }
-    world.maximise(3, true);
+    world.act(Maximise(3, true));
     draw(&mut world);
     assert_eq!(world.visible(), [3]);
     // 2 gets wider behind the maximised window. If it only drew that later, you'd see it stretched first.
-    world.close(1);
+    world.act(Minimise(1));
     assert!(world.start_change());
     assert_eq!((world.visible(), world.awake()), (vec![3], vec![2, 3]));
     // Nobody waits for one that you can't see.
@@ -262,17 +262,17 @@ fn whatever_you_do_the_order_is_right_and_you_see_what_you_use() {
     for step in 0..6000 {
         let some = world.on_screen().get(next(5) as usize).copied();
         match (next(13), some) {
-            (0, Some(id)) => world.close(id),
-            (1, Some(id)) => world.minimise(id),
-            (2, _) => world.bring_back_last(),
-            (3, Some(id)) => world.switch_tiled(id),
-            (4, Some(id)) => world.switch_maximised(id),
-            (5, Some(id)) => world.switch_fullscreen(id),
-            (6, Some(id)) => world.use_window(id),
-            (7, _) => world.go_to(DesktopNumber(1 + next(2))),
+            (0, Some(id)) => world.happens(Closed(id)),
+            (1, Some(id)) => world.act(Minimise(id)),
+            (2, _) => world.act(BringBackLast),
+            (3, Some(id)) => world.act(SwitchTiled(id)),
+            (4, Some(id)) => world.act(SwitchMaximised(id)),
+            (5, Some(id)) => world.act(SwitchFullscreen(id)),
+            (6, Some(id)) => world.act(Use(id)),
+            (7, _) => world.act(GoTo(DesktopNumber(1 + next(2)))),
             // An app may ask, whether you use it or not.
-            (8, Some(id)) => world.maximise(id, true),
-            (9, Some(id)) => world.fullscreen(id, true),
+            (8, Some(id)) => world.act(Maximise(id, true)),
+            (9, Some(id)) => world.act(Fullscreen(id, true)),
             _ if world.on_screen().len() < 8 => {
                 arrive(&mut world, next(2) == 0);
             }

@@ -35,17 +35,17 @@ impl Place {
     /// Two parts of it next to each other, or one above the other, with a gap between them. The first gets this share: 0.5 is
     /// half.
     pub fn split(self, side_by_side: bool, share: f64, gap: i32) -> (Self, Self) {
-        let parts = |length: i32| {
-            let both = (length - gap).max(0);
-            let first = (f64::from(both) * share).round() as i32;
-            (first, both - first)
-        };
+        let both = (if side_by_side { self.width } else { self.height } - gap).max(0);
+        let first = (f64::from(both) * share).round() as i32;
+        self.cut(side_by_side, first, both - first, gap)
+    }
+
+    /// The same, when you know how long both are.
+    pub fn cut(self, side_by_side: bool, first: i32, second: i32, gap: i32) -> (Self, Self) {
         if side_by_side {
-            let (left, right) = parts(self.width);
-            (Self { width: left, ..self }, Self { x: self.x + left + gap, width: right, ..self })
+            (Self { width: first, ..self }, Self { x: self.x + first + gap, width: second, ..self })
         } else {
-            let (upper, lower) = parts(self.height);
-            (Self { height: upper, ..self }, Self { y: self.y + upper + gap, height: lower, ..self })
+            (Self { height: first, ..self }, Self { y: self.y + first + gap, height: second, ..self })
         }
     }
 
@@ -62,6 +62,46 @@ impl Place {
             Side::Bottom => Self { x: y, y: x, width: height, height: width },
             Side::Top => Self { x: -(y + height), y: x, width: height, height: width },
         }
+    }
+
+    /// This much further to that side.
+    pub fn moved(self, side: Side, by: i32) -> Self {
+        match side {
+            Side::Left => Self { x: self.x - by, ..self },
+            Side::Right => Self { x: self.x + by, ..self },
+            Side::Top => Self { y: self.y - by, ..self },
+            Side::Bottom => Self { y: self.y + by, ..self },
+        }
+    }
+
+    /// Its size, as far as that fits in this room.
+    pub fn shrunk_to(self, room: Self) -> Self {
+        Self { width: self.width.min(room.width), height: self.height.min(room.height), ..self }
+    }
+
+    /// How much there is to the right of it in this room.
+    pub fn left_until(self, room: Self) -> i32 {
+        room.x + room.width - self.x - self.width
+    }
+
+    pub fn has_all_of(self, other: Self) -> bool {
+        other.x >= self.x
+            && other.y >= self.y
+            && other.x + other.width <= self.x + self.width
+            && other.y + other.height <= self.y + self.height
+    }
+
+    /// Is there at least this gap between them?
+    pub fn is_apart(self, other: Self, gap: i32) -> bool {
+        self.x + self.width + gap <= other.x
+            || other.x + other.width + gap <= self.x
+            || self.y + self.height + gap <= other.y
+            || other.y + other.height + gap <= self.y
+    }
+
+    /// The point in it that's nearest to this one.
+    pub fn nearest(self, (x, y): (i32, i32)) -> (i32, i32) {
+        (x.min(self.x + self.width - 1).max(self.x), y.min(self.y + self.height - 1).max(self.y))
     }
 
     /// The same size, with this point in the middle.
@@ -85,6 +125,18 @@ impl Place {
         };
         let (x, width) = edges((self.x, self.width), (room.x, room.width), (bigger.x, bigger.width));
         let (y, height) = edges((self.y, self.height), (room.y, room.height), (bigger.y, bigger.height));
+        Self { x, y, width, height }
+    }
+
+    /// Every edge that's this near to the edge of this room goes to it. Nothing fits in what was between them.
+    pub fn filling(self, room: Self, near: i32) -> Self {
+        let edges = |(at, length): (i32, i32), (start, all): (i32, i32)| {
+            let (end, room_end) = (at + length, start + all);
+            let first = if at - start <= near { start } else { at };
+            (first, if room_end - end <= near { room_end } else { end } - first)
+        };
+        let (x, width) = edges((self.x, self.width), (room.x, room.width));
+        let (y, height) = edges((self.y, self.height), (room.y, room.height));
         Self { x, y, width, height }
     }
 
@@ -118,35 +170,25 @@ impl Place {
         })
     }
 
-    /// The edge or corner to pull from anywhere on the window. The nine parts of a grid: a corner in the corners, one edge
-    /// between them, and in the middle the nearest edge.
-    pub fn nearest_edges(self, x: i32, y: i32) -> Edges {
+    /// What you pull from anywhere on it. It's three by three parts, however big it is, and each has its own way:
+    ///
+    /// ```text
+    /// \ | /
+    /// - - -
+    /// / | \
+    /// ```
+    ///
+    /// A corner in the corners, and one edge between them. In the middle it's left or right, the one on your side.
+    pub fn edges_from(self, x: i32, y: i32) -> Edges {
         let (left, right) = (x - self.x, self.x + self.width - 1 - x);
         let (top, bottom) = (y - self.y, self.y + self.height - 1 - y);
-        let (sideways, up_down) = (self.width / 3, self.height / 3);
-        let edges =
-            Edges { left: left < sideways, right: right < sideways, top: top < up_down, bottom: bottom < up_down };
-        if edges != Edges::default() {
-            return edges;
-        }
-        let nearest = left.min(right).min(top).min(bottom);
-        match nearest {
-            _ if nearest == left => Edges { left: true, ..edges },
-            _ if nearest == right => Edges { right: true, ..edges },
-            _ if nearest == top => Edges { top: true, ..edges },
-            _ => Edges { bottom: true, ..edges },
-        }
-    }
-
-    /// The same when only some edges can be pulled: of left and right the nearest one that can, and of top and bottom too.
-    pub fn nearest_of(self, can: Edges, x: i32, y: i32) -> Edges {
-        let (on_left, on_top) = (x - self.x < self.width / 2, y - self.y < self.height / 2);
-        Edges {
-            left: can.left && (on_left || !can.right),
-            right: can.right && (!on_left || !can.left),
-            top: can.top && (on_top || !can.bottom),
-            bottom: can.bottom && (!on_top || !can.top),
-        }
+        let edges = Edges {
+            left: left < self.width / 3,
+            right: right < self.width / 3,
+            top: top < self.height / 3,
+            bottom: bottom < self.height / 3,
+        };
+        if edges == Edges::default() { Edges { left: left <= right, right: left > right, ..edges } } else { edges }
     }
 
     /// Pull some edges by this much. The opposite edges never move: a pulled edge stops when the window gets too small, or

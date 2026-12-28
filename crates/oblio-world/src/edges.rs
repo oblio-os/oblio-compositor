@@ -26,7 +26,7 @@ impl Edges {
 }
 
 /// One side of something.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Side {
     Left,
     Right,

@@ -1,5 +1,10 @@
 # How your desktop looks and behaves. Save this file, and the desktop changes at once.
 
+[general]
+# Whether things move on the screen, like a notification that fades in. true or false.
+# false: everything comes and goes at once, and the line on a notification gets shorter once a second.
+animations = true
+
 [theme]
 # For everything Oblio draws itself: title bars, menus, the background. Apps have their own look.
 # What stands out: the border of the window you're using, the row you're on in a menu.
@@ -18,12 +23,17 @@ text_size = 13
 [defaults]
 # Which app opens for each of these. An app's id is the name of its file in /usr/share/applications, without ".desktop".
 # It's the same id as in [title_bars.apps].
-# Alt+Enter:
+# For open_terminal in [shortcuts]:
 terminal = "org.kde.konsole"
-# Alt+E:
+# For open_files:
 files = "org.kde.dolphin"
-# Alt+W:
+# For open_browser:
 browser = "firefox-esr"
+
+[desktops]
+# How many there are: 1 to 10.
+# If you choose fewer, windows on the ones that go away move to the last one.
+count = 5
 
 [windows]
 # How thick the border is, in pixels: 0 to 6.
@@ -34,9 +44,9 @@ corner_radius = 10
 inactive_color = "#444548"
 # How far from the border you can still grab it to resize, on both sides, in pixels: 2 to 30.
 resize_area = 10
-# Hold Alt, and the windows that the arrows would take you to get a soft border in the accent colour. true or false.
+# Hold the key for use_window in [shortcuts], and the windows that the arrows would take you to get a soft border in the accent colour. true or false.
 direction_guide = true
-# How long you hold Alt before you see it, in milliseconds: 0 to 2000. 0 is at once.
+# How long you hold it before you see it, in milliseconds: 0 to 2000. 0 is at once.
 direction_guide_delay = 300
 
 [tiling]
@@ -85,3 +95,59 @@ buttons = "right"
 theme = "default"
 # How big it is, in pixels: 12 to 144. A theme has only a few sizes, often 24, 36 and 48. You get the nearest one.
 size = 24
+
+[touchpad]
+# Tap to click: one finger is a click, two are the right button, three the middle one. true or false.
+tap_to_click = true
+# true: like on a phone. Move your fingers up, and you go further down the page.
+# false: the other way round. Move your fingers up, and you go up. The wheel of a mouse always works like this.
+natural_scrolling = true
+
+[shortcuts]
+# Super, Ctrl, Alt and Shift, and then a key: "Super+Shift+D". The order and capitals make no difference.
+# A key is what's on it: "Q", "Enter", "Space", "Escape", "Left", "PageUp", "F5", "Print", "Comma", or a name like "XF86AudioMute".
+# A few for the same thing: ["Super+X", "Super+J"]. None at all: "".
+# If two of them have the same keys, you see a warning, and only the first one works.
+
+# Hold this and drag a window anywhere on it. The left button moves it, the right one resizes it.
+with_mouse = "Super"
+
+# The apps in [defaults].
+open_terminal = "Super+Enter"
+open_files = "Super+E"
+open_browser = "Super+W"
+
+# The window you're using.
+close = "Super+Q"
+minimise = "Super+C"
+maximise = "Super+D"
+fullscreen = "Super+F"
+# Tiled or floating.
+tile = "Super+V"
+title_bar = "Super+B"
+
+# Another window: the one you used before, or the one you minimised last.
+previous_window = "Super+P"
+bring_back = "Super+Shift+C"
+# All of them away to see the desktop, and back.
+show_desktop = "Super+Shift+D"
+all_title_bars = "Super+Shift+B"
+
+# These need four keys, one for each side: "Arrows", or "HJKL" for left, down, up and right.
+use_window = "Super+Arrows"
+move_tile = "Super+Shift+Arrows"
+resize = "Super+Ctrl+Shift+Arrows"
+
+# Tiles. Turn: next to each other or above each other. Fill up: grow into everything that's empty.
+turn_split = "Super+X"
+fill_up = "Super+G"
+# Whether new windows on this desktop are tiles.
+tile_new_windows = "Super+T"
+
+# These need ten keys: "Numbers" is 1 to 9, and 0 for the tenth. The second one takes the window you're using there.
+go_to_desktop = "Super+Numbers"
+take_to_desktop = "Super+Shift+Numbers"
+previous_desktop = "Super+Ctrl+Left"
+next_desktop = "Super+Ctrl+Right"
+# The first one without windows.
+empty_desktop = "Super+Ctrl+Down"

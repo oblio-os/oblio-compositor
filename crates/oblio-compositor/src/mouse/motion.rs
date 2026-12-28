@@ -1,69 +1,63 @@
+use oblio_world::Place;
 use smithay::{
-    backend::input::{AbsolutePositionEvent, Axis, InputBackend, PointerAxisEvent, PointerMotionEvent},
-    input::pointer::{AxisFrame, CursorImageStatus, MotionEvent},
-    utils::{Logical, Point, SERIAL_COUNTER},
+    backend::input::{Axis, AxisRelativeDirection, AxisSource},
+    input::pointer::AxisFrame,
+    utils::{Logical, Point},
 };
 
-use super::{Held, Over};
-use crate::app::{Oblio, Under};
+use super::{Mouse, Over, mouse::Part};
 
-impl Oblio {
-    /// A mouse only knows how far it went. It stops at the edge of the screen.
-    pub fn moved_by<I: InputBackend>(&mut self, event: I::PointerMotionEvent) {
-        let (screen, to) = (self.world.screen(), self.mouse.at + event.delta());
+impl Mouse {
+    /// It stops at the edge of the screen.
+    pub fn move_by(&mut self, by: Point<f64, Logical>, screen: Place) {
+        let to = self.at + by;
         let within = |at: f64, length: i32| at.clamp(0.0, f64::from((length - 1).max(0)));
-        self.moved((within(to.x, screen.width), within(to.y, screen.height)).into());
+        self.at = (within(to.x, screen.width), within(to.y, screen.height)).into();
     }
 
-    /// A window knows where the mouse is, and so does a drawing tablet.
-    pub fn moved_to<I: InputBackend>(&mut self, event: I::PointerMotionAbsoluteEvent) {
-        let screen = self.world.screen();
-        self.moved(event.position_transformed((screen.width, screen.height).into()));
+    pub fn move_to(&mut self, at: Point<f64, Logical>) {
+        self.at = at;
     }
 
-    fn moved(&mut self, to: Point<f64, Logical>) {
-        self.mouse.at = to;
-        self.changed |= self.cursor_status() != CursorImageStatus::Hidden;
-        self.tell_pointer();
+    /// It's on this now. During a click, only what you clicked can be lit.
+    pub fn is_on(&mut self, over: Over) {
+        self.over = if self.is_free() || self.pressed.is_some() { over } else { Over::Else };
     }
 
-    /// Look again at what the mouse is on, and tell the app there. The mouse moved, or something under it did.
-    pub fn tell_pointer(&mut self) {
-        self.let_go_of_what_changed();
-        let pointer = self.wayland.pointer.clone();
-        let (free, on_a_button) = (self.mouse.down.is_empty(), matches!(self.mouse.held, Some(Held::Button(..))));
-        let Under { over, part, .. } = self.under_mouse(free);
-        // During a click, only what you clicked can be lit.
-        let over = if free || on_a_button { over } else { Over::Else };
-        self.changed |= over != self.mouse.over;
-        self.mouse.over = over;
-
-        let event = MotionEvent { location: self.mouse.at, serial: SERIAL_COUNTER.next_serial(), time: self.time };
-        pointer.motion(self, part, &event);
-        pointer.frame(self);
+    /// Does the app under it have to hear where it is? From now on it knows. This is the part of it that's there, and whether that's
+    /// what has the mouse already.
+    pub fn is_news(&mut self, part: &Part, knows: bool) -> bool {
+        let now = Some((self.at, part.clone()));
+        let news = !knows || self.told != now;
+        self.told = now;
+        news
     }
+}
 
-    /// Something on the screen changed, so it has to be drawn, and something else can be under the pointer.
-    pub fn look_again(&mut self) {
-        self.changed = true;
-        self.tell_pointer();
-    }
-
-    pub fn scrolled<I: InputBackend>(&mut self, event: I::PointerAxisEvent) {
-        let mut scroll = AxisFrame::new(self.time).source(event.source());
-        for axis in [Axis::Horizontal, Axis::Vertical] {
-            // A wheel counts in steps of 120; a touchpad gives the distance itself.
-            let steps = event.amount_v120(axis);
-            let distance = event.amount(axis).or(steps.map(|steps| steps / 8.0)).unwrap_or(0.0);
-            if distance != 0.0 {
-                scroll = scroll.value(axis, distance);
-                if let Some(steps) = steps {
-                    scroll = scroll.v120(axis, steps as i32);
-                }
+/// What the app hears. For each way there's how far it went, and a wheel's steps. A way that has nothing to do with it has neither.
+pub fn scroll(time: u32, source: AxisSource, natural: bool, ways: [(Axis, Option<f64>, Option<f64>); 2]) -> AxisFrame {
+    // Natural scrolling is only for fingers on a touchpad.
+    let turned = natural && source == AxisSource::Finger;
+    // Fingers on a touchpad stop at some point, and then the distance is 0. Without hearing that, an app like Firefox thinks they're
+    // still there. A wheel has no end.
+    let ends = matches!(source, AxisSource::Finger | AxisSource::Continuous);
+    let mut scroll = AxisFrame::new(time).source(source);
+    for (axis, distance, steps) in ways {
+        let distance_is_known = distance.is_some();
+        // A wheel counts in steps of 120; a touchpad gives the distance itself.
+        let distance = distance.or(steps.map(|steps| steps / 8.0)).unwrap_or(0.0);
+        if distance != 0.0 {
+            scroll = scroll.value(axis, if turned { -distance } else { distance });
+            if turned {
+                // For something that should follow your fingers whatever you chose, like a volume slider.
+                scroll = scroll.relative_direction(axis, AxisRelativeDirection::Inverted);
             }
+            if let Some(steps) = steps {
+                scroll = scroll.v120(axis, steps as i32);
+            }
+        } else if ends && distance_is_known {
+            scroll = scroll.stop(axis);
         }
-        let pointer = self.wayland.pointer.clone();
-        pointer.axis(self, scroll);
-        pointer.frame(self);
     }
+    scroll
 }

@@ -5,7 +5,8 @@
 //! Apps talk to the compositor through a socket. This program holds it, so it's never gone: apps that can reconnect wait at the
 //! door until there's a compositor again. For now those are apps made with Qt 6.
 //!
-//! When a new compositor doesn't work, the last one that did comes back.
+//! When a new compositor doesn't work, the last one that did comes back. It says itself that it works: see `lib.rs`. When none of them
+//! works, the last try is without the windows that were saved, because it can be those that break it.
 //!
 //! If you make your own compositor or shell, put it in FOLDER, with the same name. As long as it's there, it goes before the other
 //! one.
@@ -13,32 +14,39 @@
 //! It does nothing else, so there's no reason for it to stop itself.
 
 mod keep;
+mod log;
 mod patience;
+mod run;
+mod state;
 
 use std::{
+    cell::Cell,
     error::Error,
+    fs,
     os::fd::AsRawFd,
     path::{Path, PathBuf},
     process::ExitCode,
+    sync::mpsc::channel,
     thread,
 };
 
 use rustix::io::{FdFlags, fcntl_setfd};
 use wayland_server::ListeningSocket;
 
-use keep::keep;
+use keep::Program;
+use state::States;
 
 fn main() -> ExitCode {
     let mut arguments = std::env::args_os().skip(1).peekable();
     let mine = arguments.next_if(|argument| argument == "--mine").and_then(|_| arguments.next()).map(PathBuf::from);
     let Some(compositor) = arguments.next() else {
-        eprintln!("usage: oblio-session [--mine FOLDER] COMPOSITOR [SHELL]");
+        oblio_say::say!("usage: oblio-session [--mine FOLDER] COMPOSITOR [SHELL]");
         return ExitCode::FAILURE;
     };
     match run(compositor.as_ref(), arguments.next().map(PathBuf::from), mine) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("oblio-session: {error}");
+            oblio_say::say!("oblio-session: {error}");
             ExitCode::FAILURE
         }
     }
@@ -51,21 +59,42 @@ fn run(compositor: &Path, shell: Option<PathBuf>, mine: Option<PathBuf>) -> Resu
     // Every compositor we start gets the same one.
     fcntl_setfd(&door, FdFlags::empty())?;
 
+    log::keep_small();
+    let states = States::new();
+    // Every compositor that starts after the first one is a new chance for the shell.
+    let (chance, new_chances) = channel();
+    let is_first = Cell::new(true);
     if let Some(shell) = shell {
-        let (name, mine) = (name.clone(), mine.clone());
+        let (name, mine, state) = (name.clone(), mine.clone(), states.of(&shell));
         // It ends together with us.
         thread::spawn(move || {
-            let kept = keep(&shell, mine.as_deref(), |command| {
+            let shell = Program { official: &shell, mine: mine.as_deref(), state, new_chances: Some(new_chances) };
+            // It only gives up when we end.
+            let _ = shell.keep(|command, _| {
                 command.env("WAYLAND_DISPLAY", &name).env_remove("DISPLAY");
             });
-            if let Err(error) = kept {
-                eprintln!("oblio-session: {error}. You can go on without it.");
-            }
         });
     }
-    keep(compositor, mine.as_deref(), |command| {
+    let compositor =
+        Program { official: compositor, mine: mine.as_deref(), state: states.of(compositor), new_chances: None };
+    compositor.keep(|command, last_try| {
+        if last_try {
+            forget_windows(&name.to_string_lossy());
+        }
         command.arg("--socket").arg(&name).arg(door.as_raw_fd().to_string());
         // Everything you open gets this from the compositor.
         command.env("QT_WAYLAND_RECONNECT", "1");
+        if !is_first.replace(false) {
+            // There may be no shell to hear it.
+            let _ = chance.send(());
+        }
     })
+}
+
+/// It can be the saved windows that break every compositor. They stay next to it, to find out why.
+fn forget_windows(socket: &str) {
+    let Some(file) = oblio_session::memory(socket) else { return };
+    if fs::rename(&file, file.with_extension("broken.json")).is_ok() {
+        oblio_say::say!("oblio-session: no compositor works, so this is the last try, without the saved windows");
+    }
 }

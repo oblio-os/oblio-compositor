@@ -1,5 +1,4 @@
 use std::{
-    env,
     error::Error,
     fs,
     os::unix::process::parent_id,
@@ -7,7 +6,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-use oblio_world::World;
+use oblio_say::Trouble;
+use oblio_world::{Event, World};
 
 use super::Oblio;
 
@@ -21,24 +21,27 @@ pub struct Memory {
     file: PathBuf,
     /// What's in the file.
     text: String,
+    trouble: Trouble,
     started: Instant,
 }
 
 impl Memory {
-    pub fn of(socket: &str) -> Result<Self, Box<dyn Error>> {
-        let folder = env::var_os("XDG_RUNTIME_DIR").ok_or("XDG_RUNTIME_DIR isn't set")?;
-        let file = Path::new(&folder).join(format!("oblio-{socket}.json"));
-        Ok(Self { file, text: String::new(), started: Instant::now() })
+    pub(super) fn of(socket: &str) -> Result<Self, Box<dyn Error>> {
+        Ok(Self::in_file(oblio_session::memory(socket).ok_or("XDG_RUNTIME_DIR isn't set")?))
+    }
+
+    pub fn in_file(file: PathBuf) -> Self {
+        Self { file, text: String::new(), trouble: Trouble::default(), started: Instant::now() }
     }
 
     /// The world that the last compositor left. Without one, or when that one wrote it in another way, it's a new one.
-    pub fn world(&self) -> World {
+    pub(super) fn world(&self) -> World {
         let Ok(text) = fs::read_to_string(&self.file) else { return World::new() };
         match serde_json::from_str::<(u32, World)>(&text) {
             Ok((session, world)) if session == parent_id() => world,
             Ok(_) => World::new(),
             Err(error) => {
-                eprintln!("windows don't come back to their places: {error}");
+                oblio_say::say!("windows don't come back to their places: {error}");
                 World::new()
             }
         }
@@ -60,25 +63,23 @@ impl Memory {
 impl Oblio {
     /// Write down where everything is. While you hold something it's still on its way.
     pub fn remember(&mut self) {
-        if !self.wayland.pointer.is_grabbed()
-            && let Err(error) = self.memory.save(&self.world)
-        {
-            eprintln!("can't remember where the windows are: {error}");
+        if !self.wayland.pointer.is_grabbed() {
+            let saved = self.memory.save(&self.world);
+            self.memory.trouble.hear("can't remember where the windows are", saved);
         }
     }
 
     /// When to look again if the apps from before a restart are back. Nothing if there are none.
-    pub fn next_look_for_apps(&self) -> Option<Instant> {
+    pub(super) fn next_look_for_apps(&self) -> Option<Instant> {
         (!self.world.awaited().is_empty()).then(|| Instant::now() + LOOK_EVERY)
     }
 
     /// The apps that won't come back leave their places to the others.
-    pub fn stop_waiting_for_apps(&mut self) {
+    pub(super) fn stop_waiting_for_apps(&mut self) {
         let too_late = self.memory.started.elapsed() > LONGEST_WAIT;
         for process in self.world.awaited() {
             if too_late || !Path::new(&format!("/proc/{process}")).exists() {
-                self.world.stop_waiting_for(process);
-                self.world_changed();
+                self.world.happens(Event::StaysAway { process });
             }
         }
     }

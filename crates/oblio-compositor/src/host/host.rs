@@ -1,22 +1,22 @@
-use std::{env, error::Error};
+use std::{env, error::Error, time::Instant};
 
 use smithay::{
-    backend::renderer::{
-        gles::{GlesRenderer, GlesTarget},
-        sync::SyncPoint,
-    },
+    backend::renderer::{Color32F, element::RenderElement, gles::GlesRenderer},
     input::pointer::CursorIcon,
     reexports::calloop::LoopHandle,
     utils::{Physical, Size, Transform},
 };
 
-use super::{News, Terminals, real, window};
+use super::{Card, News, Terminals, Touchpads, real, window};
 
-/// Something to draw on. You draw a picture on what `canvas` gives, and then you `show` it.
+/// Something that shows pictures.
 #[expect(clippy::large_enum_variant, reason = "there's only one of it")]
 pub enum Host {
     Window(window::Window),
     Real(real::Screen),
+    /// For the tests.
+    #[cfg(test)]
+    Nowhere(super::Nowhere),
 }
 
 /// Hears what happens outside.
@@ -27,6 +27,7 @@ pub enum Listener {
 }
 
 /// We may use what we run on.
+#[expect(clippy::large_enum_variant, reason = "there's only one of it")]
 pub enum Turn {
     Window,
     Real(real::Turn),
@@ -42,15 +43,15 @@ impl Turn {
 }
 
 impl Host {
-    pub fn open(turn: Turn) -> Result<(Self, Listener, Terminals), Box<dyn Error>> {
+    pub fn open(turn: Turn) -> Result<(Self, Listener, Terminals, Touchpads), Box<dyn Error>> {
         match turn {
             Turn::Window => {
                 let (window, listener) = window::open()?;
-                Ok((Self::Window(window), Listener::Window(listener), Terminals::none()))
+                Ok((Self::Window(window), Listener::Window(listener), Terminals::none(), Touchpads::default()))
             }
             Turn::Real(turn) => {
-                let (screen, listener, terminals) = real::open(turn)?;
-                Ok((Self::Real(screen), Listener::Real(listener), terminals))
+                let (screen, listener, terminals, touchpads) = real::open(turn)?;
+                Ok((Self::Real(screen), Listener::Real(listener), terminals, touchpads))
             }
         }
     }
@@ -60,6 +61,8 @@ impl Host {
         match self {
             Self::Window(window) => window.size(),
             Self::Real(screen) => screen.size(),
+            #[cfg(test)]
+            Self::Nowhere(nowhere) => nowhere.size(),
         }
     }
 
@@ -68,6 +71,8 @@ impl Host {
         match self {
             Self::Window(_) => 60_000,
             Self::Real(screen) => screen.refresh(),
+            #[cfg(test)]
+            Self::Nowhere(_) => 60_000,
         }
     }
 
@@ -76,6 +81,28 @@ impl Host {
         match self {
             Self::Window(_) => true,
             Self::Real(screen) => screen.is_ready(),
+            #[cfg(test)]
+            Self::Nowhere(_) => true,
+        }
+    }
+
+    /// When it's time to stop waiting for that.
+    pub fn too_long_at(&self) -> Option<Instant> {
+        match self {
+            Self::Window(_) => None,
+            Self::Real(screen) => screen.too_long_at(),
+            #[cfg(test)]
+            Self::Nowhere(_) => None,
+        }
+    }
+
+    /// Stop waiting when it's time. Returns whether the last picture may be gone because of it.
+    pub fn starts_over(&mut self, now: Instant) -> bool {
+        match self {
+            Self::Window(_) => false,
+            Self::Real(screen) => screen.starts_over(now),
+            #[cfg(test)]
+            Self::Nowhere(_) => false,
         }
     }
 
@@ -83,15 +110,14 @@ impl Host {
         match self {
             Self::Window(window) => window.renderer(),
             Self::Real(screen) => screen.renderer(),
+            #[cfg(test)]
+            Self::Nowhere(nowhere) => nowhere.renderer(),
         }
     }
 
-    /// What the next picture goes on.
-    pub fn canvas(&mut self) -> Result<(&mut GlesRenderer, GlesTarget<'_>), Box<dyn Error>> {
-        match self {
-            Self::Window(window) => window.canvas(),
-            Self::Real(screen) => screen.canvas(),
-        }
+    /// The graphics card that draws, if it's a real one.
+    pub fn card(&mut self) -> Option<Card> {
+        Card::of(self.renderer())
     }
 
     /// Which way up the canvas is. A window counts its rows from the bottom.
@@ -99,14 +125,23 @@ impl Host {
         match self {
             Self::Window(_) => Transform::Flipped180,
             Self::Real(_) => Transform::Normal,
+            #[cfg(test)]
+            Self::Nowhere(_) => Transform::Normal,
         }
     }
 
-    /// The picture is finished once the graphics card is `done`.
-    pub fn show(&mut self, done: SyncPoint) -> Result<(), Box<dyn Error>> {
+    /// Here's everything, the one in front first. Returns whether any of it is different from the last picture: otherwise nothing's drawn,
+    /// and there's no news of it either.
+    pub fn show<T: RenderElement<GlesRenderer>>(
+        &mut self,
+        things: &[T],
+        background: Color32F,
+    ) -> Result<bool, Box<dyn Error>> {
         match self {
-            Self::Window(window) => window.show(),
-            Self::Real(screen) => screen.show(done),
+            Self::Window(window) => window.show(things, background),
+            Self::Real(screen) => screen.show(things, background),
+            #[cfg(test)]
+            Self::Nowhere(nowhere) => nowhere.show(things, background),
         }
     }
 

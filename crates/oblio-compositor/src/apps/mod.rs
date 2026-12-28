@@ -2,3 +2,5 @@
 
 mod desktop_file;
 mod open;
+
+pub use open::open;

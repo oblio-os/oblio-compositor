@@ -5,8 +5,14 @@ use smithay::{
     utils::{Logical, Point},
 };
 
-use super::{Oblio, Owner};
-use crate::{layer::Layer, mouse::Over, screen::Drawing, window::AppWindow};
+use super::Oblio;
+use crate::{
+    layer::Layer,
+    mouse::{Over, Part},
+    popup::Owner,
+    screen::Drawing,
+    window::AppWindow,
+};
 
 /// What's under the mouse.
 #[derive(Default)]
@@ -16,11 +22,16 @@ pub struct Under {
     /// Something of ours that you can use there, like an edge.
     pub over: Over,
     /// Or something of a program: which part of it (a surface), and where that starts. Nothing where it doesn't want clicks.
-    pub part: Option<(WlSurface, Point<f64, Logical>)>,
+    pub part: Part,
 }
 
 // What you see in front, you click. This is the only place that decides what that is.
 impl Oblio {
+    /// In front of the windows, and behind them.
+    pub(super) fn visible_layers(&self) -> (Vec<&Layer>, Vec<&Layer>) {
+        self.layers.visible(self.world.shows_fullscreen())
+    }
+
     /// While a button is down, like when you select text, you're not looking for an edge.
     pub fn under_mouse(&self, edges_too: bool) -> Under {
         let (front, back) = self.visible_layers();
@@ -39,7 +50,7 @@ impl Oblio {
     }
 
     fn window_under(&self, edges_too: bool) -> Option<Under> {
-        let (x, y) = self.mouse.at.to_i32_floor::<i32>().into();
+        let (x, y) = self.mouse.at().to_i32_floor::<i32>().into();
         let here = self.world.window_at(x, y);
         let bar = here.and_then(|id| self.title_bar_at(id, x, y));
         // You can grab an edge from outside its window too. Only the buttons on a title bar come first.
@@ -62,9 +73,9 @@ impl Oblio {
     }
 
     /// The part of an app that you see here. What sticks out of its room is cut off.
-    fn app_under(&self, window: &AppWindow, x: i32, y: i32) -> Option<(WlSurface, Point<f64, Logical>)> {
-        let inside = self.world.frame_shown(window.id)?.inside(self.world.shown(window.id)?);
-        let fit = self.world.fit(window.id).filter(|_| inside.contains(x, y))?;
+    fn app_under(&self, window: &AppWindow, x: i32, y: i32) -> Part {
+        let inside = self.world.frame_shown(window.id())?.inside(self.world.shown(window.id())?);
+        let fit = self.world.fit(window.id()).filter(|_| inside.contains(x, y))?;
         self.part_under(window.surface(), fit, window.geometry().loc)
     }
 
@@ -74,14 +85,9 @@ impl Oblio {
     }
 
     /// Is the mouse on this picture? Not where the app says that clicks go through.
-    fn part_under(
-        &self,
-        surface: &WlSurface,
-        fit: Fit,
-        skip: Point<i32, Logical>,
-    ) -> Option<(WlSurface, Point<f64, Logical>)> {
-        let at = Point::from(fit.in_picture(self.mouse.at.into())) + skip.to_f64();
+    fn part_under(&self, surface: &WlSurface, fit: Fit, skip: Point<i32, Logical>) -> Part {
+        let at = Point::from(fit.in_picture(self.mouse.at().into())) + skip.to_f64();
         let (part, start) = under_from_surface_tree(surface, at, (0, 0), WindowSurfaceType::ALL)?;
-        Some((part, self.mouse.at - (at - start.to_f64())))
+        Some((part, self.mouse.at() - (at - start.to_f64())))
     }
 }

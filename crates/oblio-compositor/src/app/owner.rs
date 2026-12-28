@@ -4,18 +4,12 @@ use smithay::{
 };
 
 use super::Oblio;
+use crate::popup::Owner;
 
-/// What a surface or a popup belongs to.
-#[derive(Clone, Debug, PartialEq)]
-pub enum Owner {
-    Window(u64),
-    /// Something on a layer, like a bar.
-    Layer(WlSurface),
-}
-
+// What a surface belongs to.
 impl Oblio {
     /// This is it itself, a part of it, or one of its popups.
-    pub fn owner(&self, surface: &WlSurface) -> Option<Owner> {
+    pub(super) fn owner(&self, surface: &WlSurface) -> Option<Owner> {
         let mut root = surface.clone();
         while let Some(parent) = get_parent(&root) {
             root = parent;
@@ -26,11 +20,11 @@ impl Oblio {
         if self.layers.find(&root).is_some() {
             return Some(Owner::Layer(root));
         }
-        self.windows.of(&root).map(|window| Owner::Window(window.id))
+        self.windows.of(&root).map(|window| Owner::Window(window.id()))
     }
 
     /// Does this belong to something that you can't see now?
-    pub fn is_hidden(&self, surface: &WlSurface) -> bool {
+    pub(super) fn is_hidden(&self, surface: &WlSurface) -> bool {
         match self.owner(surface) {
             Some(Owner::Window(id)) => !self.world.visible().contains(&id),
             Some(Owner::Layer(root)) => {

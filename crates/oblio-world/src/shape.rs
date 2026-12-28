@@ -1,5 +1,7 @@
 /// What kind of place a window has.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub enum Shape {
     /// It doesn't: it has its own place and size.
     #[default]

@@ -10,7 +10,7 @@ use oblio_world::{
 /// 1 on the left, 2 on the right above 3. Window 3 is in use.
 fn three_tiles() -> World {
     let mut world = world();
-    world.switch_mode();
+    world.act(SwitchMode);
     for _ in 0..3 {
         open_at(&mut world, LOW_RIGHT);
     }
@@ -37,8 +37,8 @@ fn floating(middles: &[(i32, i32)]) -> World {
 
 /// Start at this window and go there. Which one is in use then?
 fn go(world: &mut World, from: u64, side: Side) -> u64 {
-    world.use_window(from);
-    world.use_neighbour(side);
+    world.act(Use(from));
+    world.act(UseNeighbour(side));
     world.last_used().unwrap()
 }
 
@@ -58,13 +58,13 @@ fn you_go_straight_ahead_whatever_you_used_before() {
     let mut world = three_tiles();
     // The middle of window 1 is at the gap between the two: then it's the first.
     for last in [2, 3] {
-        world.use_window(last);
+        world.act(Use(last));
         assert_eq!(go(&mut world, 1, Right), 2);
     }
     // With the line between them higher up, window 3 is straight ahead. And it stays that way.
     pull(&mut world, 2, BOTTOM, (0, -50));
     for last in [2, 3] {
-        world.use_window(last);
+        world.act(Use(last));
         assert_eq!(go(&mut world, 1, Right), 3);
     }
 }
@@ -72,7 +72,7 @@ fn you_go_straight_ahead_whatever_you_used_before() {
 /// Press these arrows without letting go in between. Where do you come?
 fn walk(world: &mut World, sides: &[Side]) -> Vec<u64> {
     let step = |side: &Side| {
-        world.use_neighbour(*side);
+        world.act(UseNeighbour(*side));
         world.last_used().unwrap()
     };
     sides.iter().map(step).collect()
@@ -91,12 +91,12 @@ fn the_opposite_arrow_takes_back_a_step() {
 #[test]
 fn you_can_see_beforehand_where_each_arrow_goes() {
     let mut world = three_tiles();
-    world.use_window(1);
+    world.act(Use(1));
     assert_eq!(world.within_reach(), [2]);
     // The way back counts too: from 3 to 1, and right goes to 3 again.
-    world.use_window(3);
+    world.act(Use(3));
     assert_eq!(world.within_reach(), [1, 2]);
-    world.use_neighbour(Left);
+    world.act(UseNeighbour(Left));
     assert_eq!(world.within_reach(), [3]);
     // Looking changes nothing.
     assert_eq!((world.last_used(), walk(&mut world, &[Right])), (Some(1), vec![3]));
@@ -106,17 +106,17 @@ fn you_can_see_beforehand_where_each_arrow_goes() {
 fn the_way_back_ends() {
     let ends: [fn(&mut World); 4] = [
         // You let go of the key.
-        World::end_path,
+        |world| world.act(EndPath),
         // You use a window in another way.
-        |world| world.use_window(1),
+        |world| world.act(Use(1)),
         // The tiles change: 3 is above 2 now.
         |world| {
-            world.move_tile(3, Top);
+            world.act(MoveTile(3, Top));
             draw(world);
         },
         // What you came from is away.
         |world| {
-            world.minimise(3);
+            world.act(Minimise(3));
             draw(world);
         },
     ];
@@ -138,19 +138,19 @@ fn it_works_in_any_layout() {
     let mut walked = 0;
     for layout in 0..300 {
         let mut world = world();
-        world.sizes.inner_gap = [0, 1, 10, 25][layout % 4];
-        world.switch_mode();
+        choose(&mut world, |choices| choices.sizes.inner_gap = [0, 1, 10, 25][layout % 4]);
+        world.act(SwitchMode);
         let count = 2 + random(6);
         for _ in 0..count {
             open_at(&mut world, (random(1000) as f64, random(600) as f64));
             if random(3) == 0 {
-                world.turn_split(1 + random(count));
+                world.act(TurnSplit(1 + random(count)));
             }
             draw(&mut world);
             let by = (random(200) as i32 - 100, random(200) as i32 - 100);
             pull(&mut world, 1 + random(count), [RIGHT_BOTTOM, LEFT_TOP][random(2) as usize], by);
         }
-        let room = Place { x: 0, y: 0, width: 1000, height: 600 }.inside(world.sizes.outer_gap);
+        let room = Place { x: 0, y: 0, width: 1000, height: 600 }.inside(world.choices().sizes.outer_gap);
         // So many windows that one has no room at all: then you can't go to it.
         let no_room = |id| world.place(id).is_some_and(|tile| tile.width.min(tile.height) == 0);
         if (1..=count).any(no_room) {
@@ -159,11 +159,11 @@ fn it_works_in_any_layout() {
         walked += 1;
         let sides = [Left, Right, Top, Bottom];
         for _ in 0..20 {
-            world.end_path();
+            world.act(EndPath);
             let mut path = vec![(world.last_used().unwrap(), Left)];
             for _ in 0..5 {
                 let (from, side) = (path.last().unwrap().0, sides[random(4) as usize]);
-                world.use_neighbour(side);
+                world.act(UseNeighbour(side));
                 let to = world.last_used().unwrap();
                 // You only stay at the edge of the screen.
                 let (tile, room) = (world.place(from).unwrap().turned(side), room.turned(side));
@@ -216,7 +216,7 @@ fn from_a_floating_window_you_go_to_the_nearest_floating_one_there() {
 #[test]
 fn tiles_and_floating_windows_dont_mix() {
     let mut world = three_tiles();
-    world.switch_mode();
+    world.act(SwitchMode);
     let (left, right) = (open_at(&mut world, (0.0, 300.0)), open_at(&mut world, LOW_RIGHT));
     for side in [Left, Right, Top, Bottom] {
         for from in [1, 2, 3] {
@@ -231,9 +231,9 @@ fn tiles_and_floating_windows_dont_mix() {
 
 #[test]
 fn you_only_go_to_windows_that_you_can_see() {
-    for change in [World::maximise, World::fullscreen] {
+    for change in [Maximise, Fullscreen] {
         let mut world = three_tiles();
-        change(&mut world, 3, true);
+        world.act(change(3, true));
         draw(&mut world);
         let shape = world.shape(3);
         for side in [Left, Right, Top, Bottom] {
@@ -241,11 +241,11 @@ fn you_only_go_to_windows_that_you_can_see() {
         }
     }
     let mut world = three_tiles();
-    world.minimise(1);
+    world.act(Minimise(1));
     draw(&mut world);
     assert_eq!(go(&mut world, 2, Left), 2);
     // An empty desktop has nothing to go to.
-    world.go_to(DesktopNumber(2));
-    world.use_neighbour(Left);
+    world.act(GoTo(DesktopNumber(2)));
+    world.act(UseNeighbour(Left));
     assert_eq!((world.last_used(), world.shape(2)), (None, Shape::Tiled));
 }

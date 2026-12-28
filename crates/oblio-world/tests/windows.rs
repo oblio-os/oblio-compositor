@@ -14,8 +14,8 @@ fn three_windows() -> World {
 #[test]
 fn closing_a_window_removes_only_that_one_and_its_number_is_never_used_again() {
     let mut world = three_windows();
-    world.close(3);
-    world.close(99);
+    world.happens(Closed(3));
+    world.happens(Closed(99));
     assert_eq!([1, 2, 3].map(|id| world.desktop_of(id)), [Some(DesktopNumber(1)), Some(DesktopNumber(1)), None]);
     assert_eq!(open_undrawn(&mut world, MIDDLE), 4);
 }
@@ -28,42 +28,42 @@ fn a_window_that_opens_is_in_front() {
 #[test]
 fn using_a_window_puts_it_in_front_of_every_other() {
     let mut world = three_windows();
-    world.use_window(1);
+    world.act(Use(1));
     assert_eq!(world.on_screen(), [1, 3, 2]);
-    world.use_window(99);
+    world.act(Use(99));
     assert_eq!(world.on_screen(), [1, 3, 2]);
 }
 
 #[test]
 fn closing_goes_to_the_last_used_window_not_the_newest() {
     let mut world = three_windows();
-    world.use_window(1);
-    world.use_window(2);
-    world.close(2);
+    world.act(Use(1));
+    world.act(Use(2));
+    world.happens(Closed(2));
     assert_eq!(world.last_used(), Some(1));
     // And one in the background changes nothing.
-    world.close(3);
+    world.happens(Closed(3));
     assert_eq!(world.last_used(), Some(1));
-    world.close(1);
+    world.happens(Closed(1));
     assert_eq!(world.last_used(), None);
 }
 
 #[test]
 fn previous_goes_back_and_forth_between_two_windows() {
     let mut world = three_windows();
-    world.use_previous();
+    world.act(UsePrevious);
     assert_eq!(world.last_used(), Some(2));
-    world.use_previous();
+    world.act(UsePrevious);
     assert_eq!(world.last_used(), Some(3));
 }
 
 #[test]
 fn previous_needs_another_window() {
     let mut world = World::new();
-    world.use_previous();
+    world.act(UsePrevious);
     assert_eq!(world.last_used(), None);
     open_undrawn(&mut world, MIDDLE);
-    world.use_previous();
+    world.act(UsePrevious);
     assert_eq!(world.last_used(), Some(1));
 }
 

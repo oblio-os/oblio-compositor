@@ -28,12 +28,18 @@ impl Agreement {
         !self.asked.is_empty()
     }
 
+    /// How many pictures may still have to wait.
+    #[cfg(test)]
+    pub fn on_their_way(&self) -> usize {
+        self.coming.len()
+    }
+
     /// We want this. Returns whether the app has nothing to draw for it: there's no message, and no picture on its way.
     pub fn ask(&mut self, message: Option<Serial>, deal: Deal) -> bool {
         match (message, &mut self.next) {
             (Some(message), _) => self.asked.push((message, deal)),
             (None, Some(next)) => *next = deal,
-            (None, None) => return self.now != deal,
+            (None, None) => return self.now != deal && !self.coming.contains(&Some(deal)),
         }
         false
     }
@@ -73,6 +79,19 @@ mod tests {
     fn draw(app: &mut Agreement) {
         app.picture_comes();
         app.picture_shows();
+    }
+
+    #[test]
+    fn a_picture_on_its_way_counts_as_an_answer() {
+        let mut app = Agreement::default();
+        app.ask(Some(1.into()), deal(300));
+        app.answered(1.into());
+        app.picture_comes();
+        // We'd ask the same again, and it's already there. It just can't be seen yet.
+        assert!(!app.ask(None, deal(300)));
+        app.picture_shows();
+        assert_eq!(app.now(), deal(300));
+        assert!(app.ask(None, deal(400)));
     }
 
     #[test]

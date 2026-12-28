@@ -17,7 +17,7 @@ use crate::{
 };
 
 /// A title bar, as it should look now.
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub struct TitleBar {
     pub window: u64,
     pub place: Place,

@@ -1,7 +1,9 @@
+use serde::{Deserialize, Serialize};
+
 use crate::{Place, Shape};
 
 /// What we put around an app: a border on every side, and a title bar above it, in pixels. All sums with them are here.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Frame {
     pub shape: Shape,
     pub border: i32,

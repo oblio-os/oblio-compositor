@@ -1,7 +1,7 @@
 use std::time::Duration;
 
-/// Longer than this, and it did work.
-const WORKED: Duration = Duration::from_secs(5);
+/// It has to work for this long. One that shows something and then breaks, again and again, isn't one to go back to.
+pub const WORKED: Duration = Duration::from_secs(5);
 /// A frozen program is only stopped after a while, and that time says nothing.
 const WORKED_UNTIL_IT_FROZE: Duration = Duration::from_secs(30);
 /// For each one there is to start.
@@ -37,16 +37,21 @@ impl Patience {
     /// `None` when there's nothing left to try. One that froze only gets another chance when there's nothing after it: you'd have
     /// to wait every time.
     pub fn next(&self, one_worked: bool, one_is_official: bool) -> Option<Try> {
-        let last = one_worked.then_some(Try::LastThatWorked);
-        let there_are: Vec<Try> =
-            [Some(Try::Newest), last, one_is_official.then_some(Try::Official)].into_iter().flatten().collect();
+        let there_are = there_are(one_worked, one_is_official);
         let after_freezes = (self.froze as usize).min(there_are.len() - 1);
         there_are.get(after_freezes.max((self.failed / TRIES) as usize)).copied()
     }
 
-    /// It stopped after this long. Did it work?
-    pub fn stopped_after(&mut self, ran: Duration, end: End) -> bool {
-        let worked = ran >= if end == End::Froze { WORKED_UNTIL_IT_FROZE } else { WORKED };
+    /// None of them works, and after this one there's nothing left. Then it's time to do something else than the times before. A freeze
+    /// takes long, so we don't wait for all of the tries: every one of them froze, and one of them did it again.
+    pub fn is_last_try(&self, one_worked: bool, one_is_official: bool) -> bool {
+        let there_are = there_are(one_worked, one_is_official).len() as u32;
+        self.failed + 1 == there_are * TRIES || self.froze > there_are
+    }
+
+    /// It stopped, and it had worked for this long. Is it one to go back to?
+    pub fn stopped_after(&mut self, worked_for: Duration, end: End) -> bool {
+        let worked = worked_for >= if end == End::Froze { WORKED_UNTIL_IT_FROZE } else { WORKED };
         if worked || end == End::Asked {
             *self = Self::default();
         } else {
@@ -55,6 +60,12 @@ impl Patience {
         }
         worked
     }
+}
+
+/// In the order that they get their turn.
+fn there_are(one_worked: bool, one_is_official: bool) -> Vec<Try> {
+    let last = one_worked.then_some(Try::LastThatWorked);
+    [Some(Try::Newest), last, one_is_official.then_some(Try::Official)].into_iter().flatten().collect()
 }
 
 #[cfg(test)]
@@ -116,6 +127,7 @@ mod tests {
         assert!(patience.stopped_after(WORKED_UNTIL_IT_FROZE, End::Froze));
         assert_eq!(patience.next(true, false), Some(Try::Newest));
     }
+
     #[test]
     fn when_nothing_of_yours_works_the_official_one_is_left() {
         assert_eq!(failed(4).next(false, true), Some(Try::Newest));
@@ -132,5 +144,25 @@ mod tests {
             patience.stopped_after(SHORT, End::Froze);
             assert_eq!(patience.next(true, true), Some(next));
         }
+    }
+
+    #[test]
+    fn only_the_very_last_try_is_the_last_one() {
+        for (worked, official, tries) in [(false, false, 5), (true, false, 10), (false, true, 10), (true, true, 15)] {
+            let last: Vec<u32> = (0..tries).filter(|times| failed(*times).is_last_try(worked, official)).collect();
+            assert_eq!(last, [tries - 1]);
+            assert_eq!(failed(tries).next(worked, official), None);
+        }
+    }
+
+    #[test]
+    fn when_all_of_them_freeze_the_last_try_comes_sooner() {
+        let mut patience = Patience::default();
+        let last = [0; 5].map(|_| {
+            let last = patience.is_last_try(true, true);
+            patience.stopped_after(SHORT, End::Froze);
+            last
+        });
+        assert_eq!(last, [false, false, false, false, true]);
     }
 }

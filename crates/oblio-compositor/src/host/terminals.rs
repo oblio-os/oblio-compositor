@@ -5,7 +5,7 @@ pub struct Terminals(Option<LibSeatSession>);
 
 impl Terminals {
     /// In a window, they belong to the desktop around us.
-    pub(super) fn none() -> Self {
+    pub fn none() -> Self {
         Self(None)
     }
 
@@ -17,7 +17,7 @@ impl Terminals {
         if let Some(session) = &mut self.0
             && let Err(error) = session.change_vt(number)
         {
-            eprintln!("can't go to terminal {number}: {error}");
+            oblio_say::say!("can't go to terminal {number}: {error}");
         }
     }
 }

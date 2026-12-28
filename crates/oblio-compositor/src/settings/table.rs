@@ -3,25 +3,27 @@ use std::ops::RangeInclusive;
 use smithay::backend::renderer::Color32F;
 use toml_edit::{Item, TableLike};
 
-use super::color;
+use super::{color, mistakes::Reading};
 
 /// One table of the settings file, like [theme]. A setting that isn't in it gets its default. A value that makes no sense changes
 /// nothing: it stays as it is now.
 pub struct Table<'a> {
     name: &'a str,
+    reading: &'a Reading<'a>,
     settings: Option<&'a dyn TableLike>,
 }
 
 impl<'a> Table<'a> {
-    pub fn new(name: &'a str, item: Option<&'a Item>) -> Self {
-        Self { name, settings: item.and_then(Item::as_table_like) }
+    pub fn new(name: &'a str, item: Option<&'a Item>, reading: &'a Reading<'a>) -> Self {
+        Self { name, reading, settings: item.and_then(Item::as_table_like) }
     }
 
     pub fn value<T>(&self, name: &str, read: impl Fn(&Item) -> Option<T>, default: T, now: T) -> T {
         let Some(item) = self.settings.and_then(|settings| settings.get(name)) else { return default };
         read(item).unwrap_or_else(|| {
             let (table, value) = (self.name, item.to_string());
-            eprintln!("settings: {name} in [{table}] can't be {}, so it stays as it was", value.trim());
+            let what = format!("{name} in [{table}] can't be {}, so it stays as it was", value.trim());
+            self.reading.mistake(item.span(), what);
             now
         })
     }

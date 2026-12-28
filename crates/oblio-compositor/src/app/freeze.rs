@@ -10,7 +10,7 @@ const FROZEN: u32 = 10;
 pub struct Freeze;
 
 impl Freeze {
-    pub fn guard() -> Self {
+    pub(super) fn guard() -> Self {
         stop_us_in(FROZEN);
         Self
     }

@@ -1,25 +1,30 @@
+use std::rc::Rc;
+
+use oblio_world::Fit;
 use smithay::{
     backend::renderer::{
         element::{
             Kind,
             memory::{MemoryRenderBuffer, MemoryRenderBufferRenderElement},
-            surface::{WaylandSurfaceRenderElement, render_elements_from_surface_tree},
         },
-        gles::{GlesError, GlesFrame, GlesRenderer},
+        gles::{GlesError, GlesRenderer},
     },
     input::pointer::CursorIcon,
     reexports::wayland_server::protocol::wl_surface::WlSurface,
     utils::{Logical, Point},
 };
 
-use super::screen::draw_part;
+use super::{
+    part::Part,
+    thing::{Thing, things_of},
+};
 
 /// The cursor, on top of everything. The corner is where its picture starts.
 pub enum Cursor {
     Hidden,
     /// From the cursor theme.
     Theme {
-        picture: MemoryRenderBuffer,
+        picture: Rc<MemoryRenderBuffer>,
         corner: Point<i32, Logical>,
     },
     /// An app drew it.
@@ -31,38 +36,35 @@ pub enum Cursor {
     NoTheme(CursorIcon),
 }
 
-/// The cursor, ready to be drawn.
-pub(super) enum ReadyCursor {
-    Nothing,
-    Theme(Box<MemoryRenderBufferRenderElement<GlesRenderer>>),
-    App(Vec<WaylandSurfaceRenderElement<GlesRenderer>>),
+impl PartialEq for Cursor {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Hidden, Self::Hidden) => true,
+            // Each picture of a theme is read once, so it's the same one or it isn't.
+            (Self::Theme { picture, corner }, Self::Theme { picture: other, corner: there }) => {
+                Rc::ptr_eq(picture, other) && corner == there
+            }
+            (Self::App { surface, corner }, Self::App { surface: other, corner: there }) => {
+                surface == other && corner == there
+            }
+            (Self::NoTheme(icon), Self::NoTheme(other)) => icon == other,
+            _ => false,
+        }
+    }
 }
 
 impl Cursor {
-    pub(super) fn prepare(&self, renderer: &mut GlesRenderer) -> Result<ReadyCursor, GlesError> {
+    pub(super) fn things(&self, renderer: &mut GlesRenderer) -> Result<Vec<Thing>, GlesError> {
         const KIND: Kind = Kind::Cursor;
         Ok(match self {
-            Self::Hidden | Self::NoTheme(_) => ReadyCursor::Nothing,
+            Self::Hidden | Self::NoTheme(_) => Vec::new(),
             Self::Theme { picture, corner } => {
                 let corner = corner.to_physical(1).to_f64();
                 let part =
                     MemoryRenderBufferRenderElement::from_buffer(renderer, corner, picture, None, None, None, KIND);
-                ReadyCursor::Theme(Box::new(part?))
+                vec![Thing::Ours(Part { picture: part?, stretched: false, corners: None })]
             }
-            Self::App { surface, corner } => {
-                let corner = corner.to_physical(1);
-                ReadyCursor::App(render_elements_from_surface_tree(renderer, surface, corner, 1.0, 1.0, KIND))
-            }
+            Self::App { surface, corner } => things_of(renderer, surface, &Fit::exact((corner.x, corner.y)), KIND),
         })
-    }
-}
-
-impl ReadyCursor {
-    pub(super) fn draw(&self, frame: &mut GlesFrame<'_, '_>) -> Result<(), GlesError> {
-        match self {
-            Self::Nothing => Ok(()),
-            Self::Theme(part) => draw_part(frame, &**part),
-            Self::App(parts) => parts.iter().rev().try_for_each(|part| draw_part(frame, part)),
-        }
     }
 }

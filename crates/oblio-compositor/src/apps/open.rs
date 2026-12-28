@@ -1,23 +1,27 @@
-use std::{error::Error, process::Command, thread};
+use std::{error::Error, path::Path, process::Command, thread};
 
 use super::desktop_file;
-use crate::{app::Oblio, settings::DefaultApp};
 
-impl Oblio {
-    /// Open the app that you chose for this in the settings.
-    pub fn open_default(&self, which: DefaultApp) {
-        let id = self.settings.default_apps.id(which);
-        if let Err(error) = desktop_file::command(id).and_then(|command| self.start(command)) {
-            eprintln!("can't open {id}: {error}");
-        }
+/// Open the app with this id. It starts in this folder, or where we are: your home folder. It hears how to reach us, and more
+/// like that: names and what they are.
+pub fn open(
+    id: &str,
+    folder: Option<&Path>,
+    hears: impl IntoIterator<Item = (&'static str, String)>,
+) -> Result<(), Box<dyn Error>> {
+    let mut program = desktop_file::command(id)?;
+    // In one that's gone it couldn't start at all.
+    if let Some(folder) = folder.filter(|folder| folder.is_dir()) {
+        program.current_dir(folder);
     }
+    // It belongs to us, and not to the desktop we run in.
+    program.env_remove("DISPLAY").env_remove(oblio_session::LINE).envs(hears);
+    start(program)
+}
 
-    /// Start a program, connected to us and not to the desktop we run in.
-    pub fn start(&self, mut program: Command) -> Result<(), Box<dyn Error>> {
-        program.env("WAYLAND_DISPLAY", &self.socket).env_remove("DISPLAY").envs(self.mouse.cursors.for_apps());
-        let mut running = program.spawn().map_err(|error| format!("{}: {error}", program.get_program().display()))?;
-        // Something has to wait for it, or it stays in the process list after it ends.
-        thread::spawn(move || running.wait());
-        Ok(())
-    }
+fn start(mut program: Command) -> Result<(), Box<dyn Error>> {
+    let mut running = program.spawn().map_err(|error| format!("{}: {error}", program.get_program().display()))?;
+    // Something has to wait for it, or it stays in the process list after it ends.
+    thread::spawn(move || running.wait());
+    Ok(())
 }

@@ -1144,19 +1144,32 @@ version = "0.1.0"
 dependencies = [
  "cosmic-text",
  "libc",
+ "oblio-say",
+ "oblio-session",
  "oblio-world",
  "rustix 1.1.7",
+ "serde",
  "serde_json",
  "shlex",
  "smithay",
  "toml_edit",
+ "wayland-client",
+ "wayland-protocols",
+ "wayland-protocols-wlr",
+ "wayland-scanner",
+ "wayland-server",
  "xcursor",
 ]
+
+[[package]]
+name = "oblio-say"
+version = "0.1.0"
 
 [[package]]
 name = "oblio-session"
 version = "0.1.0"
 dependencies = [
+ "oblio-say",
  "rustix 1.1.7",
  "wayland-server",
 ]

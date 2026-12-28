@@ -12,18 +12,25 @@ use smithay::{
     },
 };
 
-use crate::wayland::{drawn_size, limited};
+use crate::surface::{drawn_size, limited};
 
 /// One thing on a layer.
 pub struct Layer {
     surface: LayerSurface,
     /// What its program said about it, with its last picture.
     about: About,
-    pub place: Place,
-    /// Has its program heard how big it is? It waits for that before it draws.
-    told: bool,
-    /// The last message about that, until its program has answered it.
-    unanswered: Option<Serial>,
+    pub(super) place: Place,
+    size: Size,
+}
+
+/// How far we are with telling its program how big it is. It waits for that before it draws.
+#[derive(Clone, Copy, PartialEq)]
+enum Size {
+    /// It has to ask first.
+    New,
+    Asked,
+    /// With the last message that its program hasn't answered yet.
+    Told(Option<Serial>),
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -37,67 +44,68 @@ struct About {
 }
 
 impl Layer {
-    pub fn new(surface: LayerSurface) -> Self {
+    pub(super) fn new(surface: LayerSurface) -> Self {
         let about = About::of(&surface);
-        Self { surface, about, place: Place { x: 0, y: 0, width: 1, height: 1 }, told: false, unanswered: None }
+        Self { surface, about, place: Place { x: 0, y: 0, width: 1, height: 1 }, size: Size::New }
     }
 
     pub fn surface(&self) -> &WlSurface {
         self.surface.wl_surface()
     }
 
-    pub fn level(&self) -> Level {
+    pub(super) fn level(&self) -> Level {
         self.about.level
     }
 
-    pub fn is_drawn(&self) -> bool {
+    pub(super) fn is_drawn(&self) -> bool {
         self.about.panel.drawn
     }
 
-    pub fn panel(&self) -> Panel {
+    pub(super) fn panel(&self) -> Panel {
         self.about.panel
     }
 
     /// It takes the keyboard by itself, like a launcher. Behind the windows, nothing may do that.
-    pub fn takes_keyboard(&self) -> bool {
+    pub(super) fn takes_keyboard(&self) -> bool {
         let in_front = matches!(self.level(), Level::Top | Level::Overlay);
         self.is_drawn() && in_front && self.about.keyboard == KeyboardInteractivity::Exclusive
     }
 
     /// It gets the keyboard when you click it.
-    pub fn wants_keyboard(&self) -> bool {
+    pub(super) fn wants_keyboard(&self) -> bool {
         self.is_drawn() && self.about.keyboard != KeyboardInteractivity::None
     }
 
-    /// Its program drew something, or took it away. Returns whether anything about it is different now.
-    pub fn learn(&mut self) -> bool {
+    /// Its program drew something, or took it away. Without a picture, a new one asks how big it may be.
+    pub(super) fn learn(&mut self) {
         let before = mem::replace(&mut self.about, About::of(&self.surface));
-        // Away is like new: it has to ask again.
-        if before.panel.drawn && !self.is_drawn() {
-            (self.told, self.unanswered) = (false, None);
-        }
-        self.about != before
-    }
-
-    pub fn is_told(&self) -> bool {
-        self.told
+        self.size = match (before.panel.drawn, self.is_drawn(), self.size) {
+            // Away is like new: it has to ask again.
+            (true, false, _) => Size::New,
+            (false, false, Size::New) => Size::Asked,
+            (.., size) => size,
+        };
     }
 
     /// Tell its program how big it should be. If it hasn't answered yet it hears the newest size later, not every one in between.
-    pub fn tell_size(&mut self) {
+    pub(super) fn tell(&mut self) {
         let size = |wants: i32, place: i32| if wants == 0 { place } else { wants };
         let (width, height) = (size(self.about.wants.0, self.place.width), size(self.about.wants.1, self.place.height));
         self.surface.with_pending_state(|state| state.size = Some((width, height).into()));
-        if !self.told {
-            self.told = true;
-            self.surface.send_configure();
-        } else if self.unanswered.is_none() {
-            self.unanswered = self.surface.send_pending_configure();
+        match self.size {
+            Size::New | Size::Told(Some(_)) => {}
+            Size::Asked => {
+                self.surface.send_configure();
+                self.size = Size::Told(None);
+            }
+            Size::Told(None) => self.size = Size::Told(self.surface.send_pending_configure()),
         }
     }
 
-    pub fn answered(&mut self, message: Serial) {
-        self.unanswered = self.unanswered.filter(|asked| *asked != message);
+    pub(super) fn answered(&mut self, message: Serial) {
+        if self.size == Size::Told(Some(message)) {
+            self.size = Size::Told(None);
+        }
     }
 
     /// Where its picture goes. Where we decide the size, the last picture is stretched along until it has drawn a new one.
