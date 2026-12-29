@@ -20,19 +20,29 @@ impl State {
 
     /// The same windows, but with every dialog that floats in front of its owner.
     pub(crate) fn dialogs_first(&self, windows: &[u64]) -> Vec<u64> {
+        // This is asked all the time, and mostly there are none.
+        let owner = |id: u64| self.window(id)?.owner().filter(|_| self.shape(id) == Shape::Normal);
+        let dialogs: Vec<Dialog> =
+            windows.iter().filter_map(|id| Some(Dialog { id: *id, owner: owner(*id)? })).collect();
+        if dialogs.is_empty() {
+            return windows.to_vec();
+        }
         let mut sorted = Vec::new();
-        windows.iter().for_each(|id| self.add_with_dialogs(*id, windows, &mut sorted));
+        windows.iter().for_each(|id| add_with_dialogs(*id, &dialogs, &mut sorted));
         sorted
     }
+}
 
-    fn add_with_dialogs(&self, id: u64, windows: &[u64], sorted: &mut Vec<u64>) {
-        if sorted.contains(&id) {
-            return;
-        }
-        let is_dialog = |other: &&u64| self.window(**other).is_some_and(|window| window.owner() == Some(id));
-        for dialog in windows.iter().filter(is_dialog).filter(|dialog| self.shape(**dialog) == Shape::Normal) {
-            self.add_with_dialogs(*dialog, windows, sorted);
-        }
-        sorted.push(id);
+/// A window that floats in front of the one it belongs to.
+struct Dialog {
+    id: u64,
+    owner: u64,
+}
+
+fn add_with_dialogs(id: u64, dialogs: &[Dialog], sorted: &mut Vec<u64>) {
+    if sorted.contains(&id) {
+        return;
     }
+    dialogs.iter().filter(|dialog| dialog.owner == id).for_each(|dialog| add_with_dialogs(dialog.id, dialogs, sorted));
+    sorted.push(id);
 }

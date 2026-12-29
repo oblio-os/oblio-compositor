@@ -1,5 +1,6 @@
 use std::time::Instant;
 
+use oblio_settings::CursorSettings;
 use oblio_world::{Edges, Grip};
 use smithay::{
     input::pointer::{CursorIcon, CursorImageStatus, CursorImageSurfaceData},
@@ -8,7 +9,7 @@ use smithay::{
 };
 
 use super::{Mouse, Over, cursors::Cursors};
-use crate::{screen::Cursor, settings::CursorSettings};
+use crate::screen::Cursor;
 
 impl Mouse {
     pub fn use_theme(&mut self, theme: CursorSettings) {

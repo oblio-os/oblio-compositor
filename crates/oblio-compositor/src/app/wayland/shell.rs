@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 
+use oblio_settings::DefaultApp;
 use oblio_world::{Action, DesktopNumber};
 use smithay::reexports::wayland_server::{Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, WEnum};
 
@@ -9,7 +10,6 @@ use super::ClientState;
 use crate::{
     app::Oblio,
     request::{self, Folder},
-    settings::DefaultApp,
     shell::{Kind, OblioShellV1, Request},
 };
 

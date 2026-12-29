@@ -14,7 +14,7 @@ pub enum Grip {
         /// Where your hand has it.
         at: (i32, i32),
         spot: (f64, f64),
-        /// It's a tile again when you put it down.
+        /// It's a tile again when you put it down. Only where new windows are tiles: anywhere else it floats once you pull it.
         lifted: Option<Lifted>,
         /// The edge of the screen where you grabbed it. That one doesn't count until you've been away from it: a window can be there
         /// already, and you only want to move it a bit.
@@ -221,18 +221,19 @@ impl State {
         (self.shape(id) == Shape::Tiled).then(|| Divided { between, before: tiles.clone(), last: Some(tiles) })
     }
 
-    /// A tile keeps its size and hangs around the mouse. Another window gets its own size back, and you hold the same part of it as
-    /// before: a title bar stays in your hand.
+    /// Where new windows are tiles, a tile stays one: it keeps its size and hangs around the mouse. Any other window floats from now on,
+    /// also a tile. It gets its own size back, and you hold the same part of it as before: a title bar stays in your hand.
     fn pull_loose(&mut self, id: u64, mouse: (f64, f64)) -> Option<Grip> {
         let (room, own, at_first) = (self.place(id)?, self.window(id)?.floats_at, self.landing_at(mouse));
         self.maximise(id, false);
-        if self.is_tiled(id) {
+        if self.is_tiled(id) && self.tiles_new_windows(self.desktop_of(id)?) {
             let (tile, before) = (self.tile(id)?, self.tiles_of(id)?.clone());
             self.lift(id);
             let spot = (f64::from(tile.width) / 2.0, f64::from(tile.height) / 2.0);
             let lifted = Some(Lifted { place: tile, before, after: None });
             Some(Grip::Window { id, at: (tile.x, tile.y), spot, lifted, at_first })
         } else {
+            self.untile(id);
             let along = |mouse: f64, start: i32, length: i32, size: i32| {
                 (mouse - f64::from(start)) * f64::from(size) / f64::from(length.max(1))
             };

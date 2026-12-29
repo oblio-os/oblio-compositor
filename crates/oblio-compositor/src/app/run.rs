@@ -4,15 +4,15 @@ use std::{
     time::{Duration, Instant},
 };
 
+use oblio_agreed::Line;
 use oblio_say::Trouble;
-use oblio_session::Line;
+use oblio_settings::SettingsFile;
 use smithay::reexports::{calloop::EventLoop, wayland_server::Display};
 
-use super::{Oblio, door::Door, freeze::Freeze, log::Log, memory::Memory, wake, wayland::display};
+use super::{Oblio, app::Files, door::Door, freeze::Freeze, log::Log, memory::Memory, wake, wayland::display};
 use crate::{
     host::{Host, Turn},
     screen::{Look, Screen},
-    settings,
 };
 
 /// At most 250 pictures a second.
@@ -33,25 +33,25 @@ pub fn run(arguments: impl IntoIterator<Item = OsString>) -> Result<(), Box<dyn 
     let turn = Turn::wait()?;
     // Starting counts too, but not the wait for our turn.
     let freeze = Freeze::guard();
-    let (host, outside, terminals, touchpads) = Host::open(turn)?;
+    let (host, outside, terminals, devices) = Host::open(turn)?;
     let mut screen = Screen::new(host)?;
     let mut display: Display<Oblio> = display()?;
 
-    let (memory, log) = (Memory::of(&door.name)?, Log::of(&door.name)?);
+    let files = Files { memory: Memory::of(&door.name)?, log: Log::of(&door.name)?, settings: SettingsFile::yours() };
     let mut events: EventLoop<Oblio> = EventLoop::try_new()?;
-    let mut oblio = Oblio::new(&display.handle(), events.handle(), door.name, memory, log, terminals, touchpads)?;
+    let mut oblio = Oblio::new(&display.handle(), events.handle(), door.name, files, terminals, devices)?;
     oblio.resize(screen.size(), screen.refresh());
     // Until it moves, the mouse is in the middle.
     let (x, y) = oblio.world.screen().middle();
     oblio.mouse.move_to((f64::from(x), f64::from(y)).into());
-    if let Err(error) = settings::bring_up_to_date() {
+    if let Err(error) = oblio.settings_file.bring_up_to_date() {
         oblio_say::say!("settings: {error}");
     }
     oblio.read_settings();
 
-    screen.card().into_iter().for_each(|card| oblio.draws_with(card));
+    screen.card().into_iter().for_each(|card| oblio.draws_with(&card));
     events.handle().insert_source(freeze, |(), (), _| ()).map_err(|failed| failed.error)?;
-    wake::up_for(&events.handle(), outside, door.socket, &display)?;
+    wake::up_for(&events.handle(), outside, door.socket, &display, oblio.settings_file.watch())?;
 
     let start = Instant::now();
     let (mut drawn, mut pause) = (Instant::now(), BETWEEN_PICTURES);

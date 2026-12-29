@@ -538,6 +538,8 @@ dependencies = [
  "drm-fourcc",
  "gbm-sys",
  "libc",
+ "wayland-backend",
+ "wayland-server",
 ]
 
 [[package]]
@@ -875,6 +877,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "memoffset"
+version = "0.9.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "488016bfae457b036d996092f6cb448677611ce4449e970ceaf42695203f218a"
+dependencies = [
+ "autocfg",
+]
+
+[[package]]
 name = "ndk"
 version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1139,20 +1150,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "oblio-agreed"
+version = "0.1.0"
+dependencies = [
+ "rustix 1.1.7",
+]
+
+[[package]]
 name = "oblio-compositor"
 version = "0.1.0"
 dependencies = [
  "cosmic-text",
  "libc",
+ "oblio-agreed",
  "oblio-say",
- "oblio-session",
+ "oblio-settings",
  "oblio-world",
  "rustix 1.1.7",
  "serde",
  "serde_json",
  "shlex",
  "smithay",
- "toml_edit",
  "wayland-client",
  "wayland-protocols",
  "wayland-protocols-wlr",
@@ -1169,9 +1187,18 @@ version = "0.1.0"
 name = "oblio-session"
 version = "0.1.0"
 dependencies = [
+ "oblio-agreed",
  "oblio-say",
  "rustix 1.1.7",
  "wayland-server",
+]
+
+[[package]]
+name = "oblio-settings"
+version = "0.1.0"
+dependencies = [
+ "rustix 1.1.7",
+ "toml_edit",
 ]
 
 [[package]]
@@ -1644,6 +1671,7 @@ dependencies = [
  "thiserror 2.0.22",
  "tracing",
  "udev",
+ "wayland-backend",
  "wayland-client",
  "wayland-cursor",
  "wayland-egl",
@@ -1651,6 +1679,7 @@ dependencies = [
  "wayland-protocols-misc",
  "wayland-protocols-wlr",
  "wayland-server",
+ "wayland-sys",
  "winit",
  "xkbcommon",
 ]
@@ -2157,7 +2186,9 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d8eab23fefc9e41f8e841df4a9c707e8a8c4ed26e944ef69297184de2785e3be"
 dependencies = [
  "dlib",
+ "libc",
  "log",
+ "memoffset",
  "once_cell",
  "pkg-config",
 ]

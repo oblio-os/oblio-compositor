@@ -5,6 +5,11 @@ use std::{
         fd::{AsFd, BorrowedFd, OwnedFd},
         unix::net::UnixStream,
     },
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    thread::{self, JoinHandle},
 };
 
 use rustix::{
@@ -18,19 +23,27 @@ use wayland_client::{
         wl_callback::{self, WlCallback},
         wl_compositor::WlCompositor,
         wl_keyboard::{self, WlKeyboard},
+        wl_output::WlOutput,
         wl_pointer::{self, WlPointer},
         wl_region::WlRegion,
         wl_registry::{self, WlRegistry},
         wl_seat::WlSeat,
         wl_shm::{Format, WlShm},
         wl_shm_pool::WlShmPool,
-        wl_surface::WlSurface,
+        wl_surface::{self, WlSurface},
     },
 };
 use wayland_protocols::wp::linux_dmabuf::zv1::client::{
     zwp_linux_buffer_params_v1::{self, Flags, ZwpLinuxBufferParamsV1},
     zwp_linux_dmabuf_v1::ZwpLinuxDmabufV1,
 };
+use wayland_protocols::wp::pointer_gestures::zv1::client::{
+    zwp_pointer_gesture_hold_v1::{self, ZwpPointerGestureHoldV1},
+    zwp_pointer_gesture_pinch_v1::{self, ZwpPointerGesturePinchV1},
+    zwp_pointer_gesture_swipe_v1::{self, ZwpPointerGestureSwipeV1},
+    zwp_pointer_gestures_v1::ZwpPointerGesturesV1,
+};
+use wayland_protocols::wp::viewporter::client::{wp_viewport::WpViewport, wp_viewporter::WpViewporter};
 use wayland_protocols::xdg::decoration::zv1::client::{
     zxdg_decoration_manager_v1::ZxdgDecorationManagerV1,
     zxdg_toplevel_decoration_v1::{Mode, ZxdgToplevelDecorationV1},
@@ -47,7 +60,16 @@ use wayland_protocols_wlr::layer_shell::v1::client::{
     zwlr_layer_surface_v1::{self, Anchor as Side, KeyboardInteractivity, ZwlrLayerSurfaceV1},
 };
 
+use super::copies::Copies;
 use oblio_shell_v1::{Event as News, OblioShellV1};
+
+/// What the shell thinks: how many desktops there are, which one you see, and whether new windows are tiled there.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Knows {
+    pub desktops: Option<u32>,
+    pub on_screen: Option<u32>,
+    pub tiles_new_windows: Option<bool>,
+}
 
 /// The shell's end of the line, from the same file as ours.
 #[allow(clippy::all, non_upper_case_globals, non_camel_case_types, unused)]
@@ -81,6 +103,14 @@ pub enum Heard {
     Close(usize),
     /// Its menu was closed.
     MenuGone(usize),
+    /// This many fingers do something on the touchpad.
+    Fingers(&'static str, u32),
+    /// They're further from each other, in percent of how they began.
+    Apart(i32),
+    /// They went this far, to the right and down.
+    Went(i32, i32),
+    /// They're gone, and it counts or it doesn't.
+    FingersGone(&'static str, bool),
     /// The graphics card can or can't read its picture.
     CanRead(bool),
 }
@@ -115,6 +145,7 @@ struct Thing {
     role: Option<Role>,
     frame: Option<ZxdgToplevelDecorationV1>,
     asked: Asked,
+    on_screen: bool,
     /// Messages that it hasn't answered.
     unanswered: Vec<u32>,
     /// What it draws when it may choose itself.
@@ -126,8 +157,8 @@ struct Thing {
 /// An app that really talks to the compositor. It draws what it's asked, at once, unless a test tells it not to.
 pub struct App {
     connection: Connection,
-    queue: EventQueue<Ears>,
-    ears: Ears,
+    pub(super) queue: EventQueue<Ears>,
+    pub(super) ears: Ears,
     /// Without this it's stuck: it doesn't listen and says nothing.
     pub awake: bool,
     /// It listens, but doesn't answer.
@@ -143,10 +174,11 @@ pub struct App {
 }
 
 #[derive(Default)]
-struct Ears {
+pub(super) struct Ears {
     compositor: Option<WlCompositor>,
     shm: Option<WlShm>,
     card: Option<ZwpLinuxDmabufV1>,
+    stretches: Option<WpViewporter>,
     shell: Option<XdgWmBase>,
     layers: Option<ZwlrLayerShellV1>,
     /// The numbers of what it's offered, by their names.
@@ -154,13 +186,15 @@ struct Ears {
     registry: Option<WlRegistry>,
     frames: Option<ZxdgDecorationManagerV1>,
     seat: Option<WlSeat>,
+    gestures: Option<ZwpPointerGesturesV1>,
+    pub(super) copies: Copies,
     pointer: Option<WlPointer>,
     /// The number of the last time that the mouse came to one of its windows.
     came: u32,
     things: Vec<Thing>,
     heard: Vec<Heard>,
-    /// The number of the last click or key that went down: an app needs it to open a menu.
-    last: u32,
+    /// The number of the last click or key that went down: an app needs it to open a menu, and to copy.
+    pub(super) last: u32,
     synced: usize,
     keyboard: Option<usize>,
     mouse: Option<usize>,
@@ -173,8 +207,8 @@ struct Ears {
     /// What it heard on it, one by one: `desktops 5`, `on_screen 1`, `done`.
     news: Vec<String>,
     /// What it knows since the last `done`, and what came after that.
-    knows: (Option<u32>, Option<u32>),
-    coming: (Option<u32>, Option<u32>),
+    knows: Knows,
+    coming: Knows,
 }
 
 impl App {
@@ -213,6 +247,19 @@ impl App {
         let answered = self.answers && self.answer();
         let _ = self.connection.flush();
         heard.unwrap_or_default() > 0 || answered
+    }
+
+    /// It talks without a pause, faster than anyone can listen, until this says that it's enough.
+    pub fn never_stops(&self, id: usize, enough: &Arc<AtomicBool>) -> JoinHandle<()> {
+        let (connection, surface, enough) =
+            (self.connection.clone(), self.ears.things[id].surface.clone(), enough.clone());
+        thread::spawn(move || {
+            while !enough.load(Ordering::Relaxed) {
+                (0..100).for_each(|_| surface.damage(0, 0, 1, 1));
+                // It fails while there's no more room, and then there's enough to read anyway.
+                let _ = connection.flush();
+            }
+        })
     }
 
     fn answer(&mut self) -> bool {
@@ -270,6 +317,16 @@ impl App {
             ));
         }
         self.hand_over_drawn(id, (x, y), (width, height));
+    }
+
+    /// From its next picture on, it's shown in this size, whatever it draws. Only once for each.
+    pub fn stretches(&self, id: usize) -> WpViewport {
+        self.ears.stretches.as_ref().unwrap().get_viewport(&self.ears.things[id].surface, &self.queue.handle(), ())
+    }
+
+    /// Does it think that you see it?
+    pub fn is_on_a_screen(&self, id: usize) -> bool {
+        self.ears.things[id].on_screen
     }
 
     /// How big its last picture was.
@@ -349,6 +406,7 @@ impl App {
             role: None,
             frame: None,
             asked,
+            on_screen: false,
             unanswered,
             own_size: (300, 200),
             picture: (Vec::new(), (0, 0)),
@@ -540,8 +598,7 @@ impl App {
         std::mem::take(&mut self.ears.news)
     }
 
-    /// How many desktops it thinks there are, and which one it thinks you see.
-    pub fn knows(&self) -> (Option<u32>, Option<u32>) {
+    pub fn knows(&self) -> Knows {
         self.ears.knows
     }
 
@@ -585,11 +642,20 @@ impl Dispatch<WlRegistry, ()> for Ears {
         match interface.as_str() {
             "wl_compositor" => ears.compositor = Some(registry.bind(name, version.min(4), handle, ())),
             "zwp_linux_dmabuf_v1" => ears.card = Some(registry.bind(name, 3, handle, ())),
+            "wp_viewporter" => ears.stretches = Some(registry.bind(name, 1, handle, ())),
             "wl_shm" => ears.shm = Some(registry.bind(name, 1, handle, ())),
             "xdg_wm_base" => ears.shell = Some(registry.bind(name, version.min(6), handle, ())),
             "zwlr_layer_shell_v1" => ears.layers = Some(registry.bind(name, version.min(4), handle, ())),
             "zxdg_decoration_manager_v1" => ears.frames = Some(registry.bind(name, 1, handle, ())),
             "oblio_shell_v1" => ears.line = Some(registry.bind(name, version, handle, ())),
+            "wl_data_device_manager" => ears.copies.copied.manager = Some(registry.bind(name, 3, handle, ())),
+            "zwp_primary_selection_device_manager_v1" => {
+                ears.copies.selected.manager = Some(registry.bind(name, 1, handle, ()));
+            }
+            "zwp_pointer_gestures_v1" => ears.gestures = Some(registry.bind(name, 3, handle, ())),
+            "wl_output" => {
+                registry.bind::<WlOutput, _, _>(name, 1, handle, ());
+            }
             "wl_seat" => {
                 let seat: WlSeat = registry.bind(name, version.min(5), handle, ());
                 ears.pointer = Some(seat.get_pointer(handle, ()));
@@ -603,8 +669,16 @@ impl Dispatch<WlRegistry, ()> for Ears {
 }
 
 impl Dispatch<WlCallback, ()> for Ears {
-    fn event(ears: &mut Self, _: &WlCallback, _: wl_callback::Event, (): &(), _: &Connection, _: &QueueHandle<Self>) {
+    fn event(
+        ears: &mut Self,
+        _: &WlCallback,
+        _: wl_callback::Event,
+        (): &(),
+        _: &Connection,
+        handle: &QueueHandle<Self>,
+    ) {
         ears.synced += 1;
+        ears.starts(handle);
     }
 }
 
@@ -612,12 +686,16 @@ impl Dispatch<OblioShellV1, ()> for Ears {
     fn event(ears: &mut Self, _: &OblioShellV1, event: News, (): &(), _: &Connection, _: &QueueHandle<Self>) {
         ears.news.push(match event {
             News::Desktops { count } => {
-                ears.coming.0 = Some(count);
+                ears.coming.desktops = Some(count);
                 format!("desktops {count}")
             }
             News::OnScreen { desktop } => {
-                ears.coming.1 = Some(desktop);
+                ears.coming.on_screen = Some(desktop);
                 format!("on_screen {desktop}")
+            }
+            News::TilesNewWindows { yes } => {
+                ears.coming.tiles_new_windows = Some(yes == 1);
+                format!("tiles_new_windows {yes}")
             }
             News::Mistakes { text } => format!("mistakes {text}"),
             News::Done => {
@@ -656,6 +734,73 @@ impl Dispatch<WlPointer, ()> for Ears {
                 ears.moves.push((surface_x, surface_y));
                 return;
             }
+            _ => return,
+        });
+    }
+}
+
+impl Ears {
+    /// It heard of everything that we offer.
+    fn starts(&mut self, handle: &QueueHandle<Self>) {
+        self.seat.iter().for_each(|seat| self.copies.meet(seat, handle));
+        let (Some(gestures), Some(pointer)) = (&self.gestures, &self.pointer) else { return };
+        gestures.get_swipe_gesture(pointer, handle, ());
+        gestures.get_pinch_gesture(pointer, handle, ());
+        gestures.get_hold_gesture(pointer, handle, ());
+    }
+}
+
+impl Dispatch<ZwpPointerGestureSwipeV1, ()> for Ears {
+    fn event(
+        ears: &mut Self,
+        _: &ZwpPointerGestureSwipeV1,
+        event: zwp_pointer_gesture_swipe_v1::Event,
+        (): &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        use zwp_pointer_gesture_swipe_v1::Event;
+        ears.heard.push(match event {
+            Event::Begin { fingers, .. } => Heard::Fingers("swipe", fingers),
+            Event::Update { dx, dy, .. } => Heard::Went(dx as i32, dy as i32),
+            Event::End { cancelled, .. } => Heard::FingersGone("swipe", cancelled == 0),
+            _ => return,
+        });
+    }
+}
+
+impl Dispatch<ZwpPointerGesturePinchV1, ()> for Ears {
+    fn event(
+        ears: &mut Self,
+        _: &ZwpPointerGesturePinchV1,
+        event: zwp_pointer_gesture_pinch_v1::Event,
+        (): &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        use zwp_pointer_gesture_pinch_v1::Event;
+        ears.heard.push(match event {
+            Event::Begin { fingers, .. } => Heard::Fingers("pinch", fingers),
+            Event::Update { scale, .. } => Heard::Apart((scale * 100.0).round() as i32),
+            Event::End { cancelled, .. } => Heard::FingersGone("pinch", cancelled == 0),
+            _ => return,
+        });
+    }
+}
+
+impl Dispatch<ZwpPointerGestureHoldV1, ()> for Ears {
+    fn event(
+        ears: &mut Self,
+        _: &ZwpPointerGestureHoldV1,
+        event: zwp_pointer_gesture_hold_v1::Event,
+        (): &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        use zwp_pointer_gesture_hold_v1::Event;
+        ears.heard.push(match event {
+            Event::Begin { fingers, .. } => Heard::Fingers("hold", fingers),
+            Event::End { cancelled, .. } => Heard::FingersGone("hold", cancelled == 0),
             _ => return,
         });
     }
@@ -811,6 +956,8 @@ impl Dispatch<ZwpLinuxBufferParamsV1, ()> for Ears {
 // These say nothing that a test wants to know.
 delegate_noop!(Ears: ignore ZwpLinuxDmabufV1);
 delegate_noop!(Ears: WlCompositor);
+delegate_noop!(Ears: WpViewport);
+delegate_noop!(Ears: WpViewporter);
 delegate_noop!(Ears: WlRegion);
 delegate_noop!(Ears: WlShmPool);
 delegate_noop!(Ears: XdgPositioner);
@@ -818,16 +965,23 @@ delegate_noop!(Ears: ZwlrLayerShellV1);
 delegate_noop!(Ears: ZxdgDecorationManagerV1);
 delegate_noop!(Ears: ignore ZxdgToplevelDecorationV1);
 delegate_noop!(Ears: ignore WlShm);
+delegate_noop!(Ears: ZwpPointerGesturesV1);
+delegate_noop!(Ears: ignore WlOutput);
 delegate_noop!(Ears: ignore WlSeat);
 
 impl Dispatch<WlSurface, usize> for Ears {
     fn event(
-        _: &mut Self,
+        ears: &mut Self,
         _: &WlSurface,
-        _: <WlSurface as Proxy>::Event,
-        _: &usize,
+        event: wl_surface::Event,
+        id: &usize,
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
+        match event {
+            wl_surface::Event::Enter { .. } => ears.things[*id].on_screen = true,
+            wl_surface::Event::Leave { .. } => ears.things[*id].on_screen = false,
+            _ => {}
+        }
     }
 }

@@ -157,3 +157,71 @@ fn something_new_in_a_stretched_picture_is_all_there() {
         desk.settle();
     }
 }
+
+/// Is the app's picture this big on the screen? We put a border and a bar around it.
+fn has_size(desk: &Desk, title: &str, size: (i32, i32)) -> bool {
+    let (id, world) = (desk.id(title), &desk.oblio.world);
+    let shown = world.shown(id).unwrap();
+    world.frame_shown(id).unwrap().around(size) == (shown.width, shown.height)
+}
+
+#[test]
+fn an_app_that_shows_its_own_picture_bigger_leaves_nothing_old() {
+    let Some(mut desk) = Desk::with_screen() else { return };
+    let app = desk.app();
+    let window = desk.open(app, "one");
+    let other = desk.open(app, "behind");
+    desk.of(app).close(other);
+    for see_through in [false, true] {
+        desk.of(app).see_through = see_through;
+        let stretch = desk.of(app).stretches(window);
+        // A bit bigger, a lot smaller, and only a part of it, that starts in the middle of a pixel.
+        for (size, part) in [((331, 217), None), ((90, 61), None), ((300, 200), Some((10.5, 20.25, 100.0, 90.0)))] {
+            stretch.set_destination(size.0, size.1);
+            if let Some((x, y, width, height)) = part {
+                stretch.set_source(x, y, width, height);
+            }
+            desk.of(app).draw(window, (300, 200));
+            desk.settle();
+            assert!(has_size(&desk, "one", size));
+            for time in 0..20 {
+                // The screen checks every pixel.
+                let (width, height) = desk.of(app).drawn(window);
+                desk.of(app).draw_some(window, (time * 7 % (width - 20), time * 5 % (height - 20)), (20, 20));
+                desk.settle();
+            }
+        }
+        stretch.destroy();
+        desk.of(app).draw(window, (300, 200));
+        desk.settle();
+    }
+}
+
+#[test]
+fn one_pixel_can_be_a_whole_window() {
+    let Some(mut desk) = Desk::with_screen() else { return };
+    let app = desk.app();
+    let window = desk.open(app, "one");
+    desk.of(app).stretches(window).set_destination(400, 300);
+    for _ in 0..3 {
+        desk.of(app).draw(window, (1, 1));
+        desk.settle();
+        assert!(has_size(&desk, "one", (400, 300)));
+    }
+}
+
+#[test]
+fn what_looks_the_same_isnt_drawn_again() {
+    let Some(mut desk) = Desk::with_screen() else { return };
+    let app = desk.app();
+    let window = desk.open(app, "one");
+    desk.of(app).draw_some(window, (5, 5), (50, 50));
+    desk.settle();
+    // There's a change that the other pictures of the card don't have yet. That's no reason to draw it on them.
+    let before = desk.nowhere().drawn;
+    for _ in 0..10 {
+        desk.of(app).ask(window);
+        desk.settle();
+    }
+    assert_eq!(desk.nowhere().drawn, before);
+}

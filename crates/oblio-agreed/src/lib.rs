@@ -1,4 +1,5 @@
-//! What `oblio-session` and the programs that it keeps running agree on. The compositor uses this too, so there's one place for it.
+//! What `oblio-session` and the programs that it keeps running agree on. All three use this, so there's one place for
+//! it. The shell is in another repository, and gets it from here.
 //!
 //! A program tells `oblio-session` how it's doing through a pipe. It's a file that's open already, and the variable
 //! `OBLIO_SESSION_LINE` says which one: `PROCESS:NUMBER`, with the process that gave it. It takes one word on a line:

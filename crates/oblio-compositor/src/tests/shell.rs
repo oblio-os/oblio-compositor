@@ -1,17 +1,26 @@
 // What the shell hears about the desktop, and what it can ask.
 
+use oblio_settings::{DefaultApps, Mistake, Settings};
 use oblio_world::{Choices, DesktopNumber};
 
 use super::{
-    app::oblio_shell_v1::Kind,
-    desk::{Desk, ONE, SUPER, TWO},
+    app::{Knows, oblio_shell_v1::Kind},
+    desk::{Desk, ONE, SUPER, T, TWO, V},
 };
-use crate::settings::{DefaultApps, Mistake, Settings};
 
-/// How many desktops there really are, and which one you really see.
-pub fn what_is(desk: &Desk) -> (Option<u32>, Option<u32>) {
-    let world = &desk.oblio.world;
-    (Some(world.choices().desktops as u32), Some(world.desktop().0 as u32))
+/// How it really is.
+pub fn what_is(desk: &Desk) -> Knows {
+    let (world, desktop) = (&desk.oblio.world, desk.oblio.world.desktop());
+    Knows {
+        desktops: Some(world.choices().desktops as u32),
+        on_screen: Some(desktop.0 as u32),
+        tiles_new_windows: Some(world.tiles_new_windows(desktop)),
+    }
+}
+
+fn desktops(desk: &mut Desk, shell: usize) -> (Option<u32>, Option<u32>) {
+    let knows = desk.of(shell).knows();
+    (knows.desktops, knows.on_screen)
 }
 
 /// So many desktops, like from the settings file.
@@ -30,7 +39,7 @@ fn ask_for(desk: &mut Desk, shell: usize, desktop: u32) {
 fn it_hears_everything_at_first_and_then_only_whats_different() {
     let mut desk = Desk::new();
     let shell = desk.shell();
-    assert_eq!(desk.of(shell).news(), ["desktops 5", "on_screen 1", "mistakes ", "done"]);
+    assert_eq!(desk.of(shell).news(), ["desktops 5", "on_screen 1", "mistakes ", "tiles_new_windows 0", "done"]);
     desk.keys(&[SUPER, TWO]);
     assert_eq!(desk.of(shell).news(), ["on_screen 2", "done"]);
     // You're there already, and a window is none of this.
@@ -69,11 +78,32 @@ fn it_hears_whats_wrong_in_the_settings_until_thats_right() {
 }
 
 #[test]
+fn it_hears_the_mode_of_the_desktop_that_you_see() {
+    let mut desk = Desk::new();
+    let shell = desk.shell();
+    desk.of(shell).news();
+    desk.keys(&[SUPER, T]);
+    assert_eq!(desk.of(shell).news(), ["tiles_new_windows 1", "done"]);
+    // The next one has its own, and that comes together with where you are.
+    desk.keys(&[SUPER, TWO]);
+    assert_eq!(desk.of(shell).news(), ["on_screen 2", "tiles_new_windows 0", "done"]);
+    desk.keys(&[SUPER, T]);
+    assert_eq!(desk.of(shell).news(), ["tiles_new_windows 1", "done"]);
+    desk.keys(&[SUPER, ONE]);
+    assert_eq!(desk.of(shell).news(), ["on_screen 1", "done"]);
+    // One window that floats or not is something else.
+    let app = desk.app();
+    desk.open(app, "window");
+    desk.keys(&[SUPER, V]);
+    assert_eq!(desk.of(shell).news(), [""; 0]);
+}
+
+#[test]
 fn it_can_ask_for_a_desktop_and_nonsense_does_nothing() {
     let mut desk = Desk::new();
     let shell = desk.shell();
     ask_for(&mut desk, shell, 4);
-    assert_eq!((desk.oblio.world.desktop(), desk.of(shell).knows()), (DesktopNumber(4), (Some(5), Some(4))));
+    assert_eq!((desk.oblio.world.desktop(), desktops(&mut desk, shell)), (DesktopNumber(4), (Some(5), Some(4))));
     desk.of(shell).news();
     for nonsense in [0, 6, u32::MAX] {
         ask_for(&mut desk, shell, nonsense);
@@ -99,7 +129,7 @@ fn it_can_ask_for_an_app_and_we_open_the_one_that_you_chose() {
     assert!(!log.contains("secret"));
     // It didn't work, and everything goes on.
     ask_for(&mut desk, shell, 2);
-    assert_eq!(desk.of(shell).knows(), (Some(5), Some(2)));
+    assert_eq!(desktops(&mut desk, shell), (Some(5), Some(2)));
 }
 
 #[test]
@@ -116,8 +146,8 @@ fn a_new_shell_knows_everything_and_the_old_one_isnt_missed() {
     desk.keys(&[SUPER, TWO]);
     // The new one can be there before the old one is gone.
     let new = desk.shell();
-    assert_eq!(desk.of(new).knows(), (Some(5), Some(2)));
+    assert_eq!(desktops(&mut desk, new), (Some(5), Some(2)));
     desk.crash(shell);
     desk.keys(&[SUPER, ONE]);
-    assert_eq!((desk.of(new - 1).knows(), desk.oblio.shells.count()), ((Some(5), Some(1)), 1));
+    assert_eq!((desktops(&mut desk, new - 1), desk.oblio.shells.count()), ((Some(5), Some(1)), 1));
 }

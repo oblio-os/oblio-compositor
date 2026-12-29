@@ -9,6 +9,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use oblio_settings::CursorSettings;
 use smithay::{
     backend::{allocator::Fourcc, renderer::element::memory::MemoryRenderBuffer},
     input::pointer::CursorIcon,
@@ -18,8 +19,6 @@ use xcursor::{
     CursorTheme,
     parser::{Image, parse_xcursor},
 };
-
-use crate::settings::CursorSettings;
 
 /// The name of the theme that the system itself uses.
 const SYSTEM: &str = "default";

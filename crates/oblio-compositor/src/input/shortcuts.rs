@@ -1,3 +1,4 @@
+use oblio_settings::{DefaultApp, Mistake, ShortcutSettings, Written};
 use oblio_world::{DesktopNumber, Side};
 use smithay::input::keyboard::{Keysym, KeysymHandle, ModifiersState};
 
@@ -5,7 +6,6 @@ use super::{
     keys::{Combination, Held, Key},
     shortcut::Shortcut,
 };
-use crate::settings::{DefaultApp, Mistake, ShortcutSettings, Written};
 
 /// What a name in [shortcuts] stands for, and so how many keys it needs.
 #[derive(Clone, Copy)]
@@ -214,15 +214,14 @@ fn ten_keys(text: &str) -> Result<impl Iterator<Item = (Key, DesktopNumber)>, St
 
 #[cfg(test)]
 mod tests {
-    use oblio_world::Choices;
+    use oblio_settings::{Arrangement, Settings};
 
     use super::*;
-    use crate::settings::Settings;
 
     /// What this [shortcuts] says. Its first line is number 2.
     fn read(text: &str) -> (Shortcuts, Vec<String>) {
         let text = format!("[shortcuts]\n{text}");
-        let (new, mistakes) = Settings::from_text(&text, &Settings::default(), &Choices::default());
+        let (new, mistakes) = Settings::from_text(&text, &Settings::default(), &Arrangement::default());
         assert_eq!(mistakes, []);
         let (shortcuts, mistakes) = Shortcuts::new(&new.unwrap().0.shortcuts);
         let line = |line: Option<usize>| line.map_or("-".into(), |line| line.to_string());
@@ -238,7 +237,7 @@ mod tests {
 
     #[test]
     fn the_default_file_has_every_shortcut_once_and_no_mistakes() {
-        let settings = ShortcutSettings::default();
+        let settings = Settings::default().shortcuts;
         let mut written: Vec<&str> = settings.0.iter().map(|written| written.name.as_str()).collect();
         let mut known: Vec<&str> = NAMES.iter().map(|(name, _)| *name).chain([WITH_MOUSE]).collect();
         written.sort_unstable();

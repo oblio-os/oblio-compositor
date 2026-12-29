@@ -1,0 +1,11 @@
+[package]
+name = "oblio-agreed"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+
+[dependencies]
+rustix = "1"
+
+[lints]
+workspace = true

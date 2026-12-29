@@ -3,7 +3,6 @@ use oblio_world::{Action, Place, Shape};
 use super::Oblio;
 use crate::{
     mouse::Over,
-    settings,
     title_bar::{Layout, TitleBar},
     window::AppWindow,
 };
@@ -37,11 +36,11 @@ impl Oblio {
     pub(super) fn save_title_bars(&self, action: &Action) {
         let bars = &self.world.choices().title_bars;
         let saved = match action {
-            Action::SwitchAllTitleBars => settings::save_title_bars(bars.all),
+            Action::SwitchAllTitleBars => self.settings_file.save_title_bars(bars.all),
             Action::SwitchTitleBar(id) => {
                 let app = self.windows.get(*id).map(AppWindow::app).unwrap_or_default();
                 let Some(shown) = bars.apps.get(&app) else { return };
-                settings::save_app_title_bar(&app, *shown)
+                self.settings_file.save_app_title_bar(&app, *shown)
             }
             _ => return,
         };

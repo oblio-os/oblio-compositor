@@ -11,7 +11,7 @@
 
     Something new gets a higher version, and since="..." with that number.
   -->
-  <interface name="oblio_shell_v1" version="3">
+  <interface name="oblio_shell_v1" version="4">
     <description summary="what there is on the desktop, for its shell">
       Only the shell that oblio-session started is offered this. It lasts as long as the shell is connected.
     </description>
@@ -35,6 +35,13 @@
         For people to read, one on each line. It's empty when there's nothing wrong.
       </description>
       <arg name="text" type="string"/>
+    </event>
+
+    <event name="tiles_new_windows" since="4">
+      <description summary="the mode of the desktop that you see">
+        Each desktop has its own, so this can also be different because you went to another one.
+      </description>
+      <arg name="yes" type="uint" summary="1 when new windows are tiled there, and 0 when they float"/>
     </event>
 
     <request name="go_to">

@@ -4,7 +4,8 @@
 //! - `run.rs` is the loop. `wake.rs` is what wakes it up.
 //! - `act.rs` is the one door for what someone asks. `log.rs` writes it down.
 //! - `tell.rs` tells everyone what's true now.
-//! - `input.rs`, `keyboard.rs` and `pointer.rs` are the way in for what the person does, and `wayland/` for what apps do.
+//! - `input.rs`, `keyboard.rs`, `pointer.rs` and `touchpad.rs` are the way in for what the person does, and `wayland/` for what apps do.
+//! - `choices.rs` and `mistakes.rs` are for the settings file: what the world gets from it, and what's wrong in it.
 //! - `windows.rs`, `together.rs`, `popups.rs`, `title_bars.rs`, `owner.rs`, `under.rs` and `pictures.rs` each answer a question that takes
 //!   more than one part, like what's under the mouse.
 //!
@@ -12,12 +13,14 @@
 
 mod act;
 mod app;
+mod choices;
 mod door;
 mod freeze;
 mod input;
 mod keyboard;
 mod log;
 mod memory;
+mod mistakes;
 mod owner;
 mod pictures;
 mod pointer;
@@ -26,6 +29,7 @@ mod run;
 mod tell;
 mod title_bars;
 mod together;
+mod touchpad;
 mod under;
 mod wake;
 mod wayland;
@@ -38,7 +42,7 @@ pub use run::run;
 #[cfg(test)]
 pub mod inside {
     pub use super::{
-        app::Oblio,
+        app::{Files, Oblio},
         log::{Log, tests as logs},
         memory::Memory,
         wayland::{ClientState, display},

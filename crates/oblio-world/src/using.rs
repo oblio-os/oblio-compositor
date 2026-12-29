@@ -47,13 +47,19 @@ impl State {
 
     /// The same for any desktop.
     pub(crate) fn on_desktop(&self, desktop: DesktopNumber) -> Vec<u64> {
-        let here = |id: &u64| self.desktop_of(*id) == Some(desktop) && !self.is_minimised(*id) && !self.is_awaited(*id);
-        self.used.last_first().filter(here).collect()
+        self.last_first_on(desktop).collect()
+    }
+
+    fn last_first_on(&self, desktop: DesktopNumber) -> impl Iterator<Item = u64> {
+        let here =
+            move |id: &u64| self.desktop_of(*id) == Some(desktop) && !self.is_minimised(*id) && !self.is_awaited(*id);
+        self.used.last_first().filter(here)
     }
 
     /// The one you used last, if there is any. That's the one in use.
     pub fn last_used(&self) -> Option<u64> {
-        self.on_screen().first().copied()
+        // This is asked for each window, so it doesn't look at all of them.
+        self.last_first_on(self.desktop()).next()
     }
 
     /// The ones you can see, the one in front first. What kind of place they have says who that is, and of the same kind the one you

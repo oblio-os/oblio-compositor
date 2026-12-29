@@ -59,7 +59,8 @@ impl State {
         }
     }
 
-    /// New windows on this desktop are tiled from now on, or they float. The ones that are there stay as they are.
+    /// New windows on this desktop are tiled from now on, or they float. The ones that are there stay as they are, until you pull one
+    /// loose.
     pub(crate) fn switch_mode(&mut self) {
         let desktop = self.desktops.get_mut(self.desktop());
         desktop.tiles_new_windows = !desktop.tiles_new_windows;

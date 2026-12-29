@@ -1,7 +1,9 @@
-// What a hand does, the way a mouse and a keyboard say it.
+// What a hand does, the way a mouse, a keyboard and a touchpad say it.
 
 use smithay::backend::input::{
-    AbsolutePositionEvent, ButtonState, Device, DeviceCapability, Event, InputBackend, InputEvent, KeyState,
+    AbsolutePositionEvent, ButtonState, Device, DeviceCapability, Event, GestureBeginEvent, GestureEndEvent,
+    GestureHoldBeginEvent, GestureHoldEndEvent, GesturePinchBeginEvent, GesturePinchEndEvent, GesturePinchUpdateEvent,
+    GestureSwipeBeginEvent, GestureSwipeEndEvent, GestureSwipeUpdateEvent, InputBackend, InputEvent, KeyState,
     KeyboardKeyEvent, Keycode, PointerButtonEvent, PointerMotionAbsoluteEvent, UnusedEvent,
 };
 
@@ -27,6 +29,46 @@ pub struct Move {
     to: (f64, f64),
 }
 
+/// Something that fingers do on a touchpad.
+#[derive(Clone, Copy)]
+pub enum Gesture {
+    Swipe,
+    Pinch,
+    Hold,
+}
+
+/// How that goes on.
+#[derive(Clone, Copy)]
+pub enum Step {
+    /// This many fingers.
+    Begin(u32),
+    /// They went this far, and are this much further from each other than at the beginning.
+    Go((f64, f64), f64),
+    End {
+        cancelled: bool,
+    },
+}
+
+pub struct Fingers {
+    time: u32,
+    step: Step,
+}
+
+pub fn fingers(time: u32, gesture: Gesture, step: Step) -> InputEvent<Hand> {
+    let event = Fingers { time, step };
+    match (gesture, step) {
+        (Gesture::Swipe, Step::Begin(_)) => InputEvent::GestureSwipeBegin { event },
+        (Gesture::Swipe, Step::Go(..)) => InputEvent::GestureSwipeUpdate { event },
+        (Gesture::Swipe, Step::End { .. }) => InputEvent::GestureSwipeEnd { event },
+        (Gesture::Pinch, Step::Begin(_)) => InputEvent::GesturePinchBegin { event },
+        (Gesture::Pinch, Step::Go(..)) => InputEvent::GesturePinchUpdate { event },
+        (Gesture::Pinch, Step::End { .. }) => InputEvent::GesturePinchEnd { event },
+        (Gesture::Hold, Step::Begin(_)) => InputEvent::GestureHoldBegin { event },
+        (Gesture::Hold, Step::End { .. }) => InputEvent::GestureHoldEnd { event },
+        (Gesture::Hold, Step::Go(..)) => unreachable!("fingers that rest go nowhere"),
+    }
+}
+
 pub fn key(time: u32, key: u32, down: bool) -> InputEvent<Hand> {
     InputEvent::Keyboard { event: Key { time, key, down } }
 }
@@ -47,14 +89,14 @@ impl InputBackend for Hand {
 
     type PointerAxisEvent = UnusedEvent;
     type PointerMotionEvent = UnusedEvent;
-    type GestureSwipeBeginEvent = UnusedEvent;
-    type GestureSwipeUpdateEvent = UnusedEvent;
-    type GestureSwipeEndEvent = UnusedEvent;
-    type GesturePinchBeginEvent = UnusedEvent;
-    type GesturePinchUpdateEvent = UnusedEvent;
-    type GesturePinchEndEvent = UnusedEvent;
-    type GestureHoldBeginEvent = UnusedEvent;
-    type GestureHoldEndEvent = UnusedEvent;
+    type GestureSwipeBeginEvent = Fingers;
+    type GestureSwipeUpdateEvent = Fingers;
+    type GestureSwipeEndEvent = Fingers;
+    type GesturePinchBeginEvent = Fingers;
+    type GesturePinchUpdateEvent = Fingers;
+    type GesturePinchEndEvent = Fingers;
+    type GestureHoldBeginEvent = Fingers;
+    type GestureHoldEndEvent = Fingers;
     type TouchDownEvent = UnusedEvent;
     type TouchUpEvent = UnusedEvent;
     type TouchMotionEvent = UnusedEvent;
@@ -110,6 +152,54 @@ impl Event<Hand> for Move {
         Something
     }
 }
+
+impl Event<Hand> for Fingers {
+    fn time(&self) -> u64 {
+        u64::from(self.time) * 1000
+    }
+    fn device(&self) -> Something {
+        Something
+    }
+}
+
+impl GestureBeginEvent<Hand> for Fingers {
+    fn fingers(&self) -> u32 {
+        if let Step::Begin(fingers) = self.step { fingers } else { 0 }
+    }
+}
+impl GestureEndEvent<Hand> for Fingers {
+    fn cancelled(&self) -> bool {
+        matches!(self.step, Step::End { cancelled: true })
+    }
+}
+impl GestureSwipeUpdateEvent<Hand> for Fingers {
+    fn delta_x(&self) -> f64 {
+        if let Step::Go((right, _), _) = self.step { right } else { 0.0 }
+    }
+    fn delta_y(&self) -> f64 {
+        if let Step::Go((_, down), _) = self.step { down } else { 0.0 }
+    }
+}
+impl GesturePinchUpdateEvent<Hand> for Fingers {
+    fn delta_x(&self) -> f64 {
+        GestureSwipeUpdateEvent::delta_x(self)
+    }
+    fn delta_y(&self) -> f64 {
+        GestureSwipeUpdateEvent::delta_y(self)
+    }
+    fn scale(&self) -> f64 {
+        if let Step::Go(_, scale) = self.step { scale } else { 1.0 }
+    }
+    fn rotation(&self) -> f64 {
+        0.0
+    }
+}
+impl GestureSwipeBeginEvent<Hand> for Fingers {}
+impl GestureSwipeEndEvent<Hand> for Fingers {}
+impl GesturePinchBeginEvent<Hand> for Fingers {}
+impl GesturePinchEndEvent<Hand> for Fingers {}
+impl GestureHoldBeginEvent<Hand> for Fingers {}
+impl GestureHoldEndEvent<Hand> for Fingers {}
 
 impl KeyboardKeyEvent<Hand> for Key {
     fn key_code(&self) -> Keycode {

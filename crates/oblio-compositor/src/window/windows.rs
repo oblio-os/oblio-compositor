@@ -27,6 +27,10 @@ impl Windows {
         self.get_mut(id).into_iter().for_each(|window| window.id = number);
     }
 
+    pub fn iter(&self) -> impl Iterator<Item = &AppWindow> {
+        self.all.iter()
+    }
+
     pub fn get(&self, id: u64) -> Option<&AppWindow> {
         self.all.iter().find(|window| window.id() == id)
     }

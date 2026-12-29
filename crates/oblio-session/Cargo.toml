@@ -5,6 +5,7 @@ edition = "2024"
 license = "GPL-3.0-or-later"
 
 [dependencies]
+oblio-agreed = { path = "../oblio-agreed" }
 oblio-say = { path = "../oblio-say" }
 rustix = { version = "1", features = ["event", "fs", "pipe", "process"] }
 wayland-server = "0.31"

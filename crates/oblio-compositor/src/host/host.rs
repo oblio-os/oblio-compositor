@@ -7,7 +7,7 @@ use smithay::{
     utils::{Physical, Size, Transform},
 };
 
-use super::{Card, News, Terminals, Touchpads, real, window};
+use super::{Card, Devices, News, Terminals, real, window};
 
 /// Something that shows pictures.
 #[expect(clippy::large_enum_variant, reason = "there's only one of it")]
@@ -43,15 +43,15 @@ impl Turn {
 }
 
 impl Host {
-    pub fn open(turn: Turn) -> Result<(Self, Listener, Terminals, Touchpads), Box<dyn Error>> {
+    pub fn open(turn: Turn) -> Result<(Self, Listener, Terminals, Devices), Box<dyn Error>> {
         match turn {
             Turn::Window => {
                 let (window, listener) = window::open()?;
-                Ok((Self::Window(window), Listener::Window(listener), Terminals::none(), Touchpads::default()))
+                Ok((Self::Window(window), Listener::Window(listener), Terminals::none(), Devices::default()))
             }
             Turn::Real(turn) => {
-                let (screen, listener, terminals, touchpads) = real::open(turn)?;
-                Ok((Self::Real(screen), Listener::Real(listener), terminals, touchpads))
+                let (screen, listener, terminals, devices) = real::open(turn)?;
+                Ok((Self::Real(screen), Listener::Real(listener), terminals, devices))
             }
         }
     }

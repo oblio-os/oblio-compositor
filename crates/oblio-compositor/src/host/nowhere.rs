@@ -17,6 +17,8 @@ use smithay::{
     wayland::shm::with_buffer_contents,
 };
 
+use super::last_picture::LastPicture;
+
 /// As many as a graphics card uses in turn.
 const CANVASES: usize = 3;
 
@@ -39,7 +41,8 @@ pub struct Nowhere {
     /// How much was drawn in all pictures together. 1 is the whole screen.
     pub drawn: f64,
     /// Leave the cursor out when a graphics card could lay it over the picture itself.
-    pub lays_cursor: bool,
+    lays_cursor: bool,
+    last: LastPicture,
     /// The one that was left out of the last picture.
     laid: Option<Laid>,
 }
@@ -66,6 +69,7 @@ impl Nowhere {
             is_new,
             drawn,
             lays_cursor: true,
+            last: LastPicture::default(),
             laid: None,
         })
     }
@@ -78,11 +82,18 @@ impl Nowhere {
         &mut self.renderer
     }
 
+    /// Not every card can lay it.
+    pub fn draws_the_cursor(&mut self) {
+        self.lays_cursor = false;
+        self.last.is_unknown();
+    }
+
     pub fn show<T: RenderElement<GlesRenderer>>(
         &mut self,
         things: &[T],
         background: Color32F,
     ) -> Result<bool, Box<dyn Error>> {
+        let looks_different = self.last.becomes(things, background, self.size);
         let Self { renderer, size, different, canvases, all, .. } = self;
         let first = things.first().filter(|first| self.lays_cursor && a_card_lays(*first, renderer));
         let laid = first.map(|cursor| (cursor.id().clone(), cursor.current_commit(), cursor.geometry(1.0.into())));
@@ -94,6 +105,10 @@ impl Nowhere {
         let moved = self.laid != laid;
         self.is_new = self.pixels != pixels || moved;
         self.laid = laid;
+        if !looks_different {
+            assert!(!self.is_new, "it looks different, and we wouldn't have drawn it");
+            return Ok(false);
+        }
 
         // At the start there's nothing on them yet.
         let age = if self.pixels.is_empty() { 0 } else { CANVASES };

@@ -1,6 +1,9 @@
 use smithay::reexports::wayland_server::Resource;
 
-use super::{OblioShellV1, protocol::oblio_shell_v1::EVT_MISTAKES_SINCE};
+use super::{
+    OblioShellV1,
+    protocol::oblio_shell_v1::{EVT_MISTAKES_SINCE, EVT_TILES_NEW_WINDOWS_SINCE},
+};
 
 /// What the shell hears about the desktop.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -9,6 +12,8 @@ pub struct News {
     pub desktops: u32,
     /// The one that you see.
     pub on_screen: u32,
+    /// Are new windows tiled there?
+    pub tiles_new_windows: bool,
     /// What's wrong in the settings file, one on each line.
     pub mistakes: String,
 }
@@ -37,6 +42,10 @@ impl Shells {
             let is_new = before_that.map(|before| &before.mistakes) != Some(&now.mistakes);
             if is_new && shell.version() >= EVT_MISTAKES_SINCE {
                 shell.mistakes(now.mistakes.clone());
+            }
+            let is_new = before_that.map(|before| before.tiles_new_windows) != Some(now.tiles_new_windows);
+            if is_new && shell.version() >= EVT_TILES_NEW_WINDOWS_SINCE {
+                shell.tiles_new_windows(now.tiles_new_windows.into());
             }
             shell.done();
             *before = Some(now.clone());

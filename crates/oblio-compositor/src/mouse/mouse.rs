@@ -1,5 +1,6 @@
 use std::time::Instant;
 
+use oblio_settings::CursorSettings;
 use oblio_world::Edges;
 use smithay::{
     input::pointer::CursorImageStatus,
@@ -9,7 +10,6 @@ use smithay::{
 };
 
 use super::cursors::Cursors;
-use crate::settings::CursorSettings;
 use crate::title_bar::Button;
 
 /// Which part of an app is somewhere (a surface), and where that starts.

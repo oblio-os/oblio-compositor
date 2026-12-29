@@ -92,6 +92,11 @@ impl State {
         self.desktops.on_screen()
     }
 
+    /// Are new windows tiles on this desktop? Otherwise they float, and so does a tile that you pull loose.
+    pub fn tiles_new_windows(&self, desktop: DesktopNumber) -> bool {
+        self.desktops.get(desktop).tiles_new_windows
+    }
+
     /// All of them, from the first to the last.
     pub(crate) fn all_desktops(&self) -> impl Iterator<Item = DesktopNumber> + use<> {
         (1..=self.last_desktop().0).map(DesktopNumber)

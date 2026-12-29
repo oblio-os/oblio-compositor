@@ -1,8 +1,10 @@
 // The mouse: who hears a click, and what dragging does.
 
+use oblio_world::Shape;
+
 use super::{
     app::Heard,
-    desk::{C, Desk, LEFT, ONE, RIGHT, SCREEN, SHIFT, SUPER, TWO, V},
+    desk::{C, Desk, LEFT, ONE, RIGHT, SCREEN, SHIFT, SUPER, T, TWO, V},
 };
 
 /// The keyboard and the mouse that this app heard, without what the windows look like.
@@ -81,6 +83,36 @@ fn also_on_a_desktop_where_nothing_was_ever_tiled() {
     drag_to_the_left(&mut desk, "one");
     let place = desk.place("one");
     assert!((place.width - SCREEN.0 / 2).abs() <= 30, "{place:?}");
+}
+
+#[test]
+fn a_tile_that_you_drag_floats_where_new_windows_float_and_only_there() {
+    // By its title bar, and by anything else with Super.
+    for (tiles, by_its_bar) in [(false, true), (false, false), (true, true), (true, false)] {
+        let mut desk = Desk::new();
+        let app = desk.app();
+        desk.keys(&[SUPER, T]);
+        desk.open(app, "one");
+        desk.open(app, "two");
+        if !tiles {
+            desk.keys(&[SUPER, T]);
+        }
+        let tile = desk.place("two");
+        let y = if by_its_bar { tile.y + 20 } else { tile.y + tile.height / 2 };
+        desk.move_to(tile.x + 100, y);
+        if !by_its_bar {
+            desk.key(SUPER, true);
+        }
+        desk.press(LEFT);
+        desk.move_to(500, 300);
+        desk.let_go(LEFT);
+        if !by_its_bar {
+            desk.key(SUPER, false);
+        }
+        let id = desk.id("two");
+        let what = format!("tiles {tiles}, by its bar {by_its_bar}");
+        assert_eq!(desk.oblio.world.shape(id) == Shape::Tiled, tiles, "{what}");
+    }
 }
 
 #[test]

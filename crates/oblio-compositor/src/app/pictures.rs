@@ -10,6 +10,7 @@ use super::Oblio;
 use crate::{
     layer::Layer,
     screen::{Border, Drawing, Outline, Picture, Scene},
+    theme::{drawn, soft_accent},
     window::AppWindow,
 };
 
@@ -39,7 +40,7 @@ impl Oblio {
         let radius = self.settings.windows.corner_radius;
         // As thick as a border, but you also see it when windows have none.
         let inner = place.inside(self.world.choices().sizes.border.max(2));
-        let border = Border { outer: place, inner, radius, color: self.settings.theme.accent };
+        let border = Border { outer: place, inner, radius, color: drawn(self.settings.theme.accent) };
         Some(Outline { window: grip.window(), border })
     }
 
@@ -48,9 +49,9 @@ impl Oblio {
         let (place, frame) = (self.world.shown(window.id())?, self.world.frame_shown(window.id())?);
         let look = &self.settings.windows;
         let color = match self.in_use() {
-            Some(id) if id == window.id() => self.settings.theme.accent,
-            _ if guided => self.settings.theme.soft_accent(look.inactive_color),
-            _ => look.inactive_color,
+            Some(id) if id == window.id() => drawn(self.settings.theme.accent),
+            _ if guided => soft_accent(&self.settings.theme, look.inactive_color),
+            _ => drawn(look.inactive_color),
         };
         let border = Border {
             outer: place,
@@ -83,7 +84,7 @@ impl Oblio {
         layers.chain(windows.map(of_window)).flat_map(with_popups).collect()
     }
 
-    /// The apps that are awake may draw their next picture.
+    /// The apps that are awake may draw their next picture. And each one hears whether you see it.
     pub fn tell_apps_drawn(&self, time: Duration) {
         let output = &self.wayland.output;
         let cursor = if let CursorImageStatus::Surface(surface) = self.mouse.status(self.world.holding()) {
@@ -91,7 +92,11 @@ impl Oblio {
         } else {
             None
         };
-        for surface in self.surfaces().into_iter().chain(cursor) {
+        let shown: Vec<WlSurface> = self.surfaces().into_iter().chain(cursor).collect();
+        let windows = self.windows.iter().map(AppWindow::surface);
+        windows.filter(|window| !shown.contains(window)).for_each(|window| self.wayland.tell_its_screen(window, false));
+        for surface in shown {
+            self.wayland.tell_its_screen(&surface, true);
             send_frames_surface_tree(&surface, output, time, None, |_, _| Some(output.clone()));
         }
     }

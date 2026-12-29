@@ -1,12 +1,12 @@
 // Windows come, go, and hear what they should look like.
 
+use oblio_settings::Settings;
 use wayland_protocols::xdg::shell::client::xdg_toplevel::State;
 
 use super::{
     app::Heard,
-    desk::{ARROWS, Desk, Q, SHIFT, SUPER, V},
+    desk::{ARROWS, Desk, ONE, Q, SHIFT, SUPER, TWO, V},
 };
-use crate::settings::Settings;
 
 #[test]
 fn a_new_window_is_in_front_and_has_the_keyboard() {
@@ -170,4 +170,32 @@ fn an_app_that_asks_for_what_it_has_still_gets_an_answer() {
     desk.of(app).toplevel_of(window).unset_maximized();
     desk.settle();
     assert_eq!(desk.of(app).unanswered(window), 1);
+}
+
+/// It tells an app how fast the screen is, and how big things should be.
+#[test]
+fn an_app_knows_which_of_its_windows_are_on_the_screen() {
+    let mut desk = Desk::new();
+    let app = desk.app();
+    let (one, two) = (desk.open(app, "one"), desk.open(app, "two"));
+    let menu = desk.of(app).menu(two);
+    desk.settle();
+    let know = |desk: &mut Desk| [one, two].map(|window| desk.of(app).is_on_a_screen(window));
+    assert_eq!(know(&mut desk), [true, true]);
+    assert!(desk.of(app).is_on_a_screen(menu));
+    // Another desktop, and back.
+    desk.keys(&[SUPER, TWO]);
+    assert_eq!(know(&mut desk), [false, false]);
+    desk.keys(&[SUPER, ONE]);
+    assert_eq!(know(&mut desk), [true, true]);
+    // Behind something that fills the screen.
+    desk.of(app).toplevel_of(two).set_fullscreen(None);
+    desk.settle();
+    assert_eq!(know(&mut desk), [false, true]);
+    // The shell's things too.
+    let shell = desk.shell();
+    desk.of(app).toplevel_of(two).unset_fullscreen();
+    let bar = desk.of(shell).bar(40);
+    desk.settle();
+    assert!(desk.of(shell).is_on_a_screen(bar));
 }

@@ -7,11 +7,10 @@ use std::{
         fd::{AsFd, BorrowedFd, OwnedFd},
         unix::ffi::OsStrExt,
     },
+    path::PathBuf,
 };
 
 use rustix::fs::inotify::{self, CreateFlags, WatchFlags};
-
-use super::file;
 
 /// Something to wait on: it has news when a file in the settings folder changed.
 pub struct News {
@@ -22,9 +21,9 @@ pub struct News {
 
 /// Most editors put a new file in place of the old one, so we watch the folder. If the file is a link, also the folder where the
 /// real one is. And only when a file is finished: halfway through saving it can be empty.
-pub fn watch() -> Result<News, Box<dyn Error>> {
+pub fn watch(path: PathBuf) -> Result<News, Box<dyn Error>> {
     let news = inotify::init(CreateFlags::NONBLOCK | CreateFlags::CLOEXEC)?;
-    let (path, mut names) = (file::path()?, Vec::new());
+    let mut names = Vec::new();
     for file in [Some(path.clone()), fs::canonicalize(path).ok()].into_iter().flatten() {
         if let (Some(folder), Some(name)) = (file.parent(), file.file_name()) {
             inotify::add_watch(&news, folder, WatchFlags::CLOSE_WRITE | WatchFlags::MOVED_TO)?;

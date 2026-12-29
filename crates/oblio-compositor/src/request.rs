@@ -3,9 +3,8 @@ use std::{
     path::PathBuf,
 };
 
+use oblio_settings::DefaultApp;
 use oblio_world::Action;
-
-use crate::settings::DefaultApp;
 
 /// What someone asks for: you, with a key, the mouse or the touchpad, or an app for its own window.
 #[derive(Clone, Debug, PartialEq)]

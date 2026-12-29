@@ -3,9 +3,12 @@
 use smithay::{
     delegate_output,
     output::{Mode, Output, PhysicalProperties, Subpixel},
-    reexports::wayland_server::DisplayHandle,
+    reexports::wayland_server::{DisplayHandle, protocol::wl_surface::WlSurface},
     utils::{Physical, Size},
-    wayland::output::{OutputHandler, OutputManagerState},
+    wayland::{
+        compositor::{SurfaceData, TraversalAction, with_surface_tree_downward},
+        output::{OutputHandler, OutputManagerState},
+    },
 };
 
 use super::Wayland;
@@ -35,6 +38,14 @@ impl Wayland {
             // A window has only one size, not a list to choose from like a real screen.
             old.into_iter().for_each(|old| self.output.delete_mode(old));
         }
+    }
+
+    /// Do you see this, with everything on it? Its app only hears it when that changes. From the screen it's on, an app can know how fast that
+    /// is, and how big things should be.
+    pub fn tell_its_screen(&self, surface: &WlSurface, is_on: bool) {
+        let tell = |surface: &WlSurface| if is_on { self.output.enter(surface) } else { self.output.leave(surface) };
+        let all = |_: &WlSurface, _: &SurfaceData, (): &()| TraversalAction::DoChildren(());
+        with_surface_tree_downward(surface, (), all, |surface, _, ()| tell(surface), |_, _, ()| true);
     }
 }
 

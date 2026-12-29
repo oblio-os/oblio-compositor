@@ -12,7 +12,7 @@ use smithay::{
 
 use super::{Oblio, under::Under, wayland::OurClick};
 use crate::{
-    mouse::{Click, scroll},
+    mouse::{Click, MIDDLE, scroll},
     popup::Owner,
 };
 
@@ -34,6 +34,10 @@ impl Oblio {
         if event.state() == ButtonState::Pressed {
             if self.mouse.press(button) {
                 self.click(button, serial);
+            }
+            // The app hears of this click next, and then there's nothing to paste.
+            if button == MIDDLE {
+                self.wayland.forget_selected();
             }
             // A click uses the window it's on. Its app has the keyboard before it hears of the click.
             self.tell();

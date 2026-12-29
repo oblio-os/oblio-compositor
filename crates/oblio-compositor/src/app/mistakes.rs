@@ -1,37 +1,6 @@
-use std::{cell::RefCell, ops::Range};
+// What's wrong in the settings file, for you to read on the screen.
 
-/// Something in the settings file that we can't use.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Mistake {
-    /// Where it is, if it's in one place.
-    pub line: Option<usize>,
-    pub what: String,
-}
-
-/// The mistakes in this text, while we read it.
-pub struct Reading<'a> {
-    text: &'a str,
-    mistakes: RefCell<Vec<Mistake>>,
-}
-
-impl<'a> Reading<'a> {
-    pub fn new(text: &'a str) -> Self {
-        Self { text, mistakes: RefCell::default() }
-    }
-
-    /// The line where this starts, counted from 1.
-    pub fn line(&self, at: Option<Range<usize>>) -> Option<usize> {
-        Some(self.text.as_bytes().get(..at?.start)?.iter().filter(|byte| **byte == b'\n').count() + 1)
-    }
-
-    pub fn mistake(&self, at: Option<Range<usize>>, what: String) {
-        self.mistakes.borrow_mut().push(Mistake { line: self.line(at), what });
-    }
-
-    pub fn mistakes(self) -> Vec<Mistake> {
-        self.mistakes.into_inner()
-    }
-}
+use oblio_settings::Mistake;
 
 /// So many are told at once, and each is no longer than this. It has to fit in one message to the shell.
 const MOST: usize = 5;
@@ -45,7 +14,7 @@ impl Mistakes {
     /// The file was read again. What's new goes in the log too.
     pub fn are(&mut self, mut mistakes: Vec<Mistake>) {
         mistakes.sort_by_key(|mistake| mistake.line);
-        let before = std::mem::replace(&mut self.0, mistakes.iter().map(Mistake::text).collect());
+        let before = std::mem::replace(&mut self.0, mistakes.iter().map(text).collect());
         for new in self.0.iter().filter(|mistake| !before.contains(mistake)) {
             oblio_say::say!("settings: {new}");
         }
@@ -61,13 +30,11 @@ impl Mistakes {
     }
 }
 
-impl Mistake {
-    /// On one line. What you wrote can be in it, and that can be anything.
-    fn text(&self) -> String {
-        let line = self.line.map(|line| format!("line {line}: ")).unwrap_or_default();
-        let clean = |letter: char| if letter.is_control() { ' ' } else { letter };
-        line.chars().chain(self.what.chars()).map(clean).take(LONGEST).collect()
-    }
+/// On one line. What you wrote can be in it, and that can be anything.
+fn text(mistake: &Mistake) -> String {
+    let line = mistake.line.map(|line| format!("line {line}: ")).unwrap_or_default();
+    let clean = |letter: char| if letter.is_control() { ' ' } else { letter };
+    line.chars().chain(mistake.what.chars()).map(clean).take(LONGEST).collect()
 }
 
 #[cfg(test)]

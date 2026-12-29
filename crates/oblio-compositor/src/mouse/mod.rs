@@ -9,6 +9,6 @@ mod mouse;
 #[cfg(test)]
 mod tests;
 
-pub use click::Click;
+pub use click::{Click, MIDDLE};
 pub use motion::scroll;
 pub use mouse::{Mouse, Over, Part};

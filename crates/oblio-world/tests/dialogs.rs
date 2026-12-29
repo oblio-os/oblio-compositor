@@ -1,5 +1,7 @@
 // Dialogs float above the window they belong to, and go where it goes.
 mod common;
+use std::time::Instant;
+
 use common::*;
 use oblio_world::{DesktopNumber, Drawn, Shape, World};
 
@@ -145,4 +147,39 @@ fn a_dialog_can_lose_its_window_and_windows_never_belong_to_each_other() {
     assert_eq!(world.on_screen(), [2]);
     world.happens(Closed(1));
     assert_eq!(world.on_screen(), [another, 2]);
+}
+
+/// What you see is asked several times for each move of the mouse. It once went through all windows for each window, and again inside that:
+/// four times as many windows took 64 times as long, and 1000 of them stopped the desktop.
+#[test]
+fn many_windows_dont_get_slow_out_of_proportion() {
+    let takes = |windows: usize| {
+        let mut world = world();
+        (0..windows).for_each(|_| _ = open(&mut world));
+        let once = |_| {
+            let start = Instant::now();
+            assert_eq!(world.visible().len(), windows);
+            start.elapsed()
+        };
+        // The quickest one, because the computer can be busy with something else.
+        (0..50).map(once).min().unwrap()
+    };
+    let (few, many) = (takes(50), takes(200));
+    assert!(many < few * 32, "{few:?} for 50, and {many:?} for 200");
+}
+
+#[test]
+fn dialogs_of_dialogs_are_all_in_front_of_what_they_belong_to() {
+    let mut world = world();
+    let windows: Vec<u64> = (0..3).map(|_| open(&mut world)).collect();
+    let first = open_dialog(&mut world, windows[0], (300, 200));
+    let second = open_dialog(&mut world, first, (200, 100));
+    let other = open_dialog(&mut world, windows[1], (200, 100));
+    for id in windows.iter().chain([&first, &second, &other]) {
+        world.act(Use(*id));
+        let seen = world.visible();
+        let at = |id: u64| seen.iter().position(|other| *other == id).unwrap();
+        assert!(at(second) < at(first) && at(first) < at(windows[0]) && at(other) < at(windows[1]), "{seen:?}");
+        assert_eq!(seen.len(), 6);
+    }
 }

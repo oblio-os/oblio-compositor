@@ -9,6 +9,7 @@ use std::{
 };
 
 use oblio_say::Trouble;
+use oblio_settings::News;
 use smithay::reexports::{
     calloop::{
         Interest, LoopHandle, Mode, PostAction,
@@ -21,7 +22,6 @@ use smithay::reexports::{
 use super::{Oblio, wayland::ClientState};
 use crate::{
     host::{Listener, News as HostNews},
-    settings::{self, News},
     shell::is_the_shell,
 };
 
@@ -66,6 +66,7 @@ pub fn up_for(
     outside: Listener,
     door: UnixListener,
     display: &Display<Oblio>,
+    settings: Result<News, Box<dyn Error>>,
 ) -> Result<(), Box<dyn Error>> {
     // 1. The person did something, or something happened to the screen.
     outside.listen(on, |oblio, news| match news {
@@ -85,7 +86,7 @@ pub fn up_for(
         .map_err(|failed| failed.error)?;
 
     // 4. The settings file changed. We read all of it again.
-    match settings::watch() {
+    match settings {
         Ok(news) => {
             let read = |_, news: &mut NoIoDrop<News>, oblio: &mut Oblio| {
                 if news.is_about_settings() {

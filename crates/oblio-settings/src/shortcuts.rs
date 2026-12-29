@@ -1,8 +1,8 @@
-use toml_edit::{Document, Item, TableLike};
+use toml_edit::{Item, TableLike};
 
-use super::{file::DEFAULT, mistakes::Reading};
+use crate::table::Tables;
 
-/// What [shortcuts] says, as it's written. Which ones there are and what the keys mean, `input` knows.
+/// [shortcuts], as it's written. What the names do and what the keys mean, only the compositor knows.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ShortcutSettings(pub Vec<Written>);
 
@@ -16,34 +16,36 @@ pub struct Written {
     pub line: Option<usize>,
 }
 
-impl Default for ShortcutSettings {
-    fn default() -> Self {
-        let file = Document::parse(DEFAULT).ok();
-        let table = file.as_ref().and_then(|file| file.get("shortcuts")).and_then(Item::as_table_like);
-        let default = table
-            .into_iter()
-            .flat_map(TableLike::iter)
-            .filter_map(|(name, keys)| Some(Written { name: name.to_owned(), keys: texts(keys)?, line: None }));
-        Self(default.collect())
-    }
-}
-
 impl ShortcutSettings {
     /// What isn't in it gets its default. What can't be keys at all does nothing.
-    pub fn read(table: Option<&dyn TableLike>, reading: &Reading) -> Self {
-        let Self(mut all) = Self::default();
+    pub(crate) fn read(file: &Tables, now: Option<&Self>) -> Self {
+        let table = match file.yours.get("shortcuts") {
+            // Something else than a table. Nothing changes.
+            Some(item) if !item.is_table_like() => return now.cloned().unwrap_or_else(|| Self::defaults(file)),
+            item => item.and_then(Item::as_table_like),
+        };
+        let Self(mut all) = Self::defaults(file);
         for written in &mut all {
             let Some(item) = table.and_then(|table| table.get(&written.name)) else { continue };
             let keys = texts(item).unwrap_or_else(|| {
                 let example = written.keys.first().map_or("Super+A", |keys| keys);
                 let (name, value) = (&written.name, item.to_string());
                 let what = format!("{name} in [shortcuts] can't be {}. Write it like \"{example}\"", value.trim());
-                reading.mistake(item.span(), what);
+                file.reading.mistake(item.span(), what);
                 Vec::new()
             });
-            (written.keys, written.line) = (keys, reading.line(item.span()));
+            (written.keys, written.line) = (keys, file.reading.line(item.span()));
         }
         Self(all)
+    }
+
+    fn defaults(file: &Tables) -> Self {
+        let table = file.default.get("shortcuts").and_then(Item::as_table_like);
+        let default = table
+            .into_iter()
+            .flat_map(TableLike::iter)
+            .filter_map(|(name, keys)| Some(Written { name: name.to_owned(), keys: texts(keys)?, line: None }));
+        Self(default.collect())
     }
 }
 

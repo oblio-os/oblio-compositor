@@ -1,0 +1,12 @@
+[package]
+name = "oblio-settings"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+
+[dependencies]
+rustix = { version = "1", features = ["fs"] }
+toml_edit = "0.25"
+
+[lints]
+workspace = true

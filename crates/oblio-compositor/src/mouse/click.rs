@@ -6,6 +6,7 @@ use crate::{request::Request, title_bar::Button};
 /// The mouse buttons' numbers in Linux.
 const LEFT: u32 = 0x110;
 const RIGHT: u32 = 0x111;
+pub const MIDDLE: u32 = 0x112;
 
 /// Whose click it is.
 #[derive(Debug, PartialEq)]

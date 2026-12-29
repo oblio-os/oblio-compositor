@@ -239,3 +239,21 @@ fn an_app_that_never_stops_talking_doesnt_fill_the_disk() {
     assert!(sizes.iter().all(|size| *size <= 20_100_000), "{sizes:?}");
     fs::remove_dir_all(folder).unwrap();
 }
+
+/// The scripts here say it in their own way. This one does it with the code that the compositor and the shell use.
+#[test]
+fn it_hears_what_the_real_ones_say() {
+    let folder = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("says-it");
+    let _ = fs::remove_dir_all(&folder);
+    fs::create_dir_all(&folder).unwrap();
+    let session = PathBuf::from(env!("CARGO_BIN_EXE_oblio-session"));
+    copy_program(&session.with_file_name("examples").join("says-it"), &folder.join("compositor"));
+    let output = Command::new(session)
+        .arg(folder.join("compositor"))
+        .env("XDG_RUNTIME_DIR", &folder)
+        .current_dir(&folder)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8(output.stderr).unwrap());
+    assert_eq!(fs::read_to_string(folder.join("heard")).unwrap(), "waits works");
+}

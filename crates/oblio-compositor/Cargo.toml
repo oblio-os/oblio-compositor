@@ -7,18 +7,21 @@ license = "GPL-3.0-or-later"
 [dependencies]
 cosmic-text = "0.19"
 libc = "0.2"
+oblio-agreed = { path = "../oblio-agreed" }
 oblio-say = { path = "../oblio-say" }
-oblio-session = { path = "../oblio-session" }
+oblio-settings = { path = "../oblio-settings" }
 oblio-world = { path = "../oblio-world" }
-rustix = { version = "1", features = ["fs", "net", "thread"] }
+rustix = { version = "1", features = ["fs", "net", "process", "thread"] }
 serde = "1"
 serde_json = { version = "1", features = ["float_roundtrip"] }
 shlex = "2"
 smithay = { version = "0.7.1", default-features = false, features = [
     "backend_drm", "backend_gbm", "backend_libinput", "backend_session_libseat", "backend_udev", "backend_winit", "desktop",
     "wayland_frontend",
+    # The system's own Wayland library reads a bit of each app in turn. The one in Rust reads one app until it's quiet, so an app that
+    # never is would stop everything: https://github.com/Smithay/wayland-rs/issues/994
+    "use_system_lib",
 ] }
-toml_edit = "0.25"
 # Makes our own words for the shell out of `src/shell/oblio-shell.xml`.
 wayland-scanner = "0.31"
 # Smithay has it too. The feature lets an app that hangs have more unread messages.
@@ -27,7 +30,6 @@ xcursor = "0.3"
 
 # The tests are real apps.
 [dev-dependencies]
-rustix = { version = "1", features = ["process"] }
 wayland-client = "0.31"
 wayland-protocols = { version = "0.32", features = ["client"] }
 wayland-protocols-wlr = { version = "0.3", features = ["client"] }

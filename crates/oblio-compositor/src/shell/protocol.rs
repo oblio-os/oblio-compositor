@@ -10,4 +10,7 @@ pub mod __interfaces {
 }
 use self::__interfaces::*;
 
+// Only this tells cargo to build it again when a word changes.
+const _: &str = include_str!("oblio-shell.xml");
+
 wayland_scanner::generate_server_code!("src/shell/oblio-shell.xml");

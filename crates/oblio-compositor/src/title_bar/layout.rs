@@ -1,4 +1,4 @@
-use crate::settings::{ButtonSide, TitleBarSettings};
+use oblio_settings::{ButtonSide, TitleBarSettings};
 
 /// The buttons on a title bar.
 #[derive(Clone, Copy, Debug, PartialEq)]

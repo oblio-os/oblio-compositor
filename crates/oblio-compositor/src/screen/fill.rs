@@ -94,6 +94,13 @@ impl Known {
 }
 
 impl Shape {
+    /// Which of these places can have any colour. They count from its own corner.
+    fn colored(&self, places: &[Rectangle<i32, Physical>]) -> Vec<Rectangle<i32, Physical>> {
+        let around: Vec<_> = self.around().into_iter().map(rectangle).collect();
+        let colored = places.iter().flat_map(|place| around.iter().filter_map(|side| side.intersection(*place)));
+        colored.filter(|place| !place.is_empty()).collect()
+    }
+
     /// The four sides. Only there it has any colour. The round corners are in the top and the bottom.
     fn around(&self) -> Vec<Place> {
         let ((outer, _), (inner, radius)) = (self.outer, self.inner);
@@ -153,7 +160,9 @@ impl RenderElement<GlesRenderer> for Fill {
         _: &[Rectangle<i32, Physical>],
     ) -> Result<(), GlesError> {
         let Shape { outer: (outer, outer_radius), inner: (inner, inner_radius), color } = self.known.shape;
-        if inner == outer {
+        // What's in a border can be seen through, and then all of this is behind it. There's nothing to draw in there.
+        let colored = self.known.shape.colored(different);
+        if inner == outer || colored.is_empty() {
             return Ok(());
         }
         let about = [
@@ -164,7 +173,7 @@ impl RenderElement<GlesRenderer> for Fill {
             Uniform::new("inner_radius", inner_radius),
         ];
         let size = (place.size.w, place.size.h).into();
-        frame.render_pixel_shader_to(&self.program, src, place, size, Some(different), 1.0, &about)
+        frame.render_pixel_shader_to(&self.program, src, place, size, Some(&colored), 1.0, &about)
     }
 }
 
@@ -197,6 +206,11 @@ mod tests {
         }
         // An app's picture is in there, and it's still the same.
         assert!(!covers(&different, 100, 50) && !covers(&different, 2, 13));
+        // And nothing is drawn there, also when everything is different.
+        let everything = Place { x: 0, y: 0, width: 200, height: 100 };
+        let colored = known.shape.colored(&[rectangle(everything)]);
+        assert_eq!(colored, different.iter().copied().map(rectangle).collect::<Vec<_>>());
+        assert!(known.shape.colored(&[rectangle(Place { x: 50, y: 40, width: 9, height: 9 })]).is_empty());
         // They never do anything twice.
         assert_eq!(different.iter().map(|place| place.width * place.height).sum::<i32>(), 200 * 100 - 196 * 76);
     }

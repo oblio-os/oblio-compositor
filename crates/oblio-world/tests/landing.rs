@@ -21,7 +21,8 @@ const ON_THE_LEFT: (f64, f64) = (0.0, 300.0);
 const ON_THE_RIGHT: (f64, f64) = (999.0, 300.0);
 const AT_THE_TOP: (f64, f64) = (500.0, 0.0);
 
-/// This many tiles without gaps, so that the numbers are easy, and then a window that floats: the last one.
+/// This many tiles without gaps, so that the numbers are easy, and then a window that floats: the last one. After that new windows are
+/// tiles again, so a tile that you drag stays one.
 fn tiles_and_a_floating_one(tiles: u64) -> (World, u64) {
     let mut world = world();
     choose(&mut world, |choices| (choices.sizes.inner_gap, choices.sizes.outer_gap) = (0, 0));
@@ -29,6 +30,7 @@ fn tiles_and_a_floating_one(tiles: u64) -> (World, u64) {
     (0..tiles).for_each(|_| _ = open_at(&mut world, LOW_RIGHT));
     world.act(SwitchMode);
     let floating = open(&mut world);
+    world.act(SwitchMode);
     (world, floating)
 }
 

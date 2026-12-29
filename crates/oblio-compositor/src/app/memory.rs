@@ -27,7 +27,7 @@ pub struct Memory {
 
 impl Memory {
     pub(super) fn of(socket: &str) -> Result<Self, Box<dyn Error>> {
-        Ok(Self::in_file(oblio_session::memory(socket).ok_or("XDG_RUNTIME_DIR isn't set")?))
+        Ok(Self::in_file(oblio_agreed::memory(socket).ok_or("XDG_RUNTIME_DIR isn't set")?))
     }
 
     pub fn in_file(file: PathBuf) -> Self {

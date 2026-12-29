@@ -5,7 +5,7 @@
 //! Apps talk to the compositor through a socket. This program holds it, so it's never gone: apps that can reconnect wait at the
 //! door until there's a compositor again. For now those are apps made with Qt 6.
 //!
-//! When a new compositor doesn't work, the last one that did comes back. It says itself that it works: see `lib.rs`. When none of them
+//! When a new compositor doesn't work, the last one that did comes back. It says itself that it works: see `oblio-agreed`. When none of them
 //! works, the last try is without the windows that were saved, because it can be those that break it.
 //!
 //! If you make your own compositor or shell, put it in FOLDER, with the same name. As long as it's there, it goes before the other
@@ -93,7 +93,7 @@ fn run(compositor: &Path, shell: Option<PathBuf>, mine: Option<PathBuf>) -> Resu
 
 /// It can be the saved windows that break every compositor. They stay next to it, to find out why.
 fn forget_windows(socket: &str) {
-    let Some(file) = oblio_session::memory(socket) else { return };
+    let Some(file) = oblio_agreed::memory(socket) else { return };
     if fs::rename(&file, file.with_extension("broken.json")).is_ok() {
         oblio_say::say!("oblio-session: no compositor works, so this is the last try, without the saved windows");
     }

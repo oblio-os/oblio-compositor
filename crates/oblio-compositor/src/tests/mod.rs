@@ -8,12 +8,14 @@
 //! What only needs the rules about windows is tested in `oblio-world`, and small pieces next to their own code.
 
 mod app;
+mod copies;
 mod desk;
 mod hand;
 
 mod bars;
 mod broken_apps;
 mod card;
+mod clipboard;
 mod keyboard;
 mod log;
 mod menus;
@@ -21,6 +23,8 @@ mod mouse;
 mod pictures;
 mod random;
 mod restart;
+mod settings;
 mod shell;
 mod title_bars;
+mod touchpad;
 mod windows;

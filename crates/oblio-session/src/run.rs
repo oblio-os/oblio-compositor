@@ -9,7 +9,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use oblio_session::{LINE, WAITS, WORKS};
+use oblio_agreed::{LINE, WAITS, WORKS};
 use rustix::{
     event::{PollFd, PollFlags, Timespec, poll},
     io::{Errno, FdFlags, fcntl_setfd},

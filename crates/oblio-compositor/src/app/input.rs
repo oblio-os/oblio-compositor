@@ -1,4 +1,4 @@
-use smithay::backend::input::{Event, GestureBeginEvent, GestureSwipeUpdateEvent, InputBackend, InputEvent};
+use smithay::backend::input::{Event, InputBackend, InputEvent};
 
 use super::Oblio;
 
@@ -11,7 +11,14 @@ impl Oblio {
             InputEvent::PointerMotionAbsolute { event } => event.time_msec(),
             InputEvent::PointerButton { event } => event.time_msec(),
             InputEvent::PointerAxis { event } => event.time_msec(),
+            InputEvent::GestureSwipeBegin { event } => event.time_msec(),
             InputEvent::GestureSwipeUpdate { event } => event.time_msec(),
+            InputEvent::GestureSwipeEnd { event } => event.time_msec(),
+            InputEvent::GesturePinchBegin { event } => event.time_msec(),
+            InputEvent::GesturePinchUpdate { event } => event.time_msec(),
+            InputEvent::GesturePinchEnd { event } => event.time_msec(),
+            InputEvent::GestureHoldBegin { event } => event.time_msec(),
+            InputEvent::GestureHoldEnd { event } => event.time_msec(),
             _ => self.time,
         };
         match event {
@@ -20,12 +27,7 @@ impl Oblio {
             InputEvent::PointerMotionAbsolute { event } => self.moved_to::<I>(event),
             InputEvent::PointerButton { event } => self.button::<I>(event),
             InputEvent::PointerAxis { event } => self.scrolled::<I>(event),
-            InputEvent::GestureSwipeBegin { event } => self.swipe.begins(event.fingers()),
-            InputEvent::GestureSwipeUpdate { event } => {
-                let shortcut = self.swipe.goes((event.delta_x(), event.delta_y()));
-                shortcut.into_iter().for_each(|shortcut| self.shortcut(shortcut));
-            }
-            _ => {}
+            event => self.fingers(event),
         }
         // The next one can come at once, and it's for whoever has the keyboard or the mouse after this one.
         self.tell();

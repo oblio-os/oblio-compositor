@@ -1,9 +1,7 @@
+use oblio_settings::DefaultApp;
 use oblio_world::{Action, DesktopNumber, Side};
 
-use crate::{
-    request::{Folder, Request},
-    settings::DefaultApp,
-};
+use crate::request::{Folder, Request};
 
 /// What you can do with a few keys, or with three fingers on the touchpad. Which keys, `Shortcuts` knows.
 #[derive(Clone, Copy, Debug, PartialEq)]

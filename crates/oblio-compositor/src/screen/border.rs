@@ -4,7 +4,11 @@ use smithay::backend::renderer::{
     gles::{GlesError, GlesPixelProgram, GlesRenderer, GlesTexProgram, UniformName, UniformType},
 };
 
-use super::{canvas::Canvas, fill::Shape, part::Corners};
+use super::{
+    canvas::Canvas,
+    fill::Shape,
+    part::{Corners, Inside},
+};
 
 /// The border around a window: everything between these two places.
 #[derive(Clone, Copy, PartialEq)]
@@ -49,7 +53,8 @@ impl Programs {
     }
 
     pub fn corners(&self, border: &Border, canvas: Canvas) -> Corners {
-        Corners { inside: border.inner, radius: border.inner_radius(), program: self.picture.clone(), canvas }
+        let inside = Inside { place: border.inner, radius: border.inner_radius() };
+        Corners { inside, program: self.picture.clone(), canvas }
     }
 }
 

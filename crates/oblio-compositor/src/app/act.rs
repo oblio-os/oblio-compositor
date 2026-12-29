@@ -1,9 +1,9 @@
+use oblio_settings::DefaultApp;
+
 use super::Oblio;
 use crate::{
     apps,
-    host::Card,
     request::{Folder, Request},
-    settings::DefaultApp,
     window::AppWindow,
 };
 
@@ -31,9 +31,7 @@ impl Oblio {
     /// Open the app that you chose for this in the settings.
     fn open_default(&self, which: DefaultApp, Folder(folder): Folder) {
         let id = self.settings.default_apps.id(which);
-        let card = self.card.as_ref().and_then(Card::for_apps);
-        let hears =
-            [("WAYLAND_DISPLAY", self.socket.clone())].into_iter().chain(self.mouse.theme_for_apps()).chain(card);
+        let hears = [("WAYLAND_DISPLAY", self.socket.clone())].into_iter().chain(self.mouse.theme_for_apps());
         if let Err(error) = apps::open(id, folder.as_deref(), hears) {
             oblio_say::say!("can't open {id}: {error}");
         }

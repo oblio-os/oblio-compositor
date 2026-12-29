@@ -1,20 +1,20 @@
 use std::{error::Error, rc::Rc};
 
 use oblio_say::Trouble;
+use oblio_settings::{Mistake, Settings, SettingsFile};
 use oblio_world::{Choices, World};
 use smithay::{
     reexports::{calloop::LoopHandle, wayland_server::DisplayHandle},
     utils::{Physical, Size},
 };
 
-use super::{log::Log, memory::Memory, wayland::Wayland};
+use super::{choices, log::Log, memory::Memory, mistakes::Mistakes, wayland::Wayland};
 use crate::{
-    host::{Card, Terminals, Touchpads},
+    host::{Card, Devices, Terminals},
     input::{DirectionGuide, OurKeys, Repeat, Shortcuts, Swipe},
     layer::Layers,
     mouse::Mouse,
     popup::Popups,
-    settings::{self, Mistake, Mistakes, Settings},
     shell::Shells,
     window::{Together, Windows},
 };
@@ -30,7 +30,9 @@ pub struct Oblio {
     pub(super) memory: Memory,
     /// What happened, for after a crash.
     pub(super) log: Rc<Log>,
-    /// What the settings file says. The world has the sizes and the title bars too, because it decides with them.
+    /// Where the settings file is.
+    pub settings_file: SettingsFile,
+    /// What it says, besides what the world decides with: only the world has that.
     pub settings: Settings,
     /// What's wrong in it.
     pub mistakes: Mistakes,
@@ -52,7 +54,7 @@ pub struct Oblio {
     /// Our own shell, and what it knows.
     pub shells: Shells,
     pub(super) terminals: Terminals,
-    pub(super) touchpads: Touchpads,
+    pub devices: Devices,
     /// What three fingers on the touchpad are doing.
     pub(super) swipe: Swipe,
     /// What a comparison doesn't show: an app drew something, or the screen lost its picture.
@@ -61,10 +63,15 @@ pub struct Oblio {
     pub(super) time: u32,
     /// Our own window was closed.
     pub(super) closed: bool,
-    /// What draws the screen, if it's a real graphics card.
-    pub(super) card: Option<Card>,
     /// The name apps use to find us, like "wayland-2".
     pub(super) socket: String,
+}
+
+/// What it reads and writes, and where that is.
+pub struct Files {
+    pub memory: Memory,
+    pub log: Log,
+    pub settings: SettingsFile,
 }
 
 impl Oblio {
@@ -72,17 +79,18 @@ impl Oblio {
         display: &DisplayHandle,
         events: LoopHandle<'static, Self>,
         socket: String,
-        memory: Memory,
-        log: Log,
+        files: Files,
         terminals: Terminals,
-        touchpads: Touchpads,
+        devices: Devices,
     ) -> Result<Self, Box<dyn Error>> {
+        let Files { memory, log, settings: settings_file } = files;
         let (mut world, log) = (memory.world(), Rc::new(log));
         log.listen_to(&mut world);
         Ok(Self {
             world,
             memory,
             log,
+            settings_file,
             settings: Settings::default(),
             mistakes: Mistakes::default(),
             windows: Windows::default(),
@@ -97,29 +105,27 @@ impl Oblio {
             layers: Layers::default(),
             shells: Shells::default(),
             terminals,
-            touchpads,
+            devices,
             swipe: Swipe::default(),
             new_pixels: true,
             time: 0,
             closed: false,
-            card: None,
             socket,
         })
     }
 
     /// The screen is drawn by this card. Apps can use it too, and without it everything still works.
-    pub fn draws_with(&mut self, card: Card) {
+    pub fn draws_with(&mut self, card: &Card) {
         let display = self.wayland.display.clone();
-        let offered = self.wayland.card_pictures.offer(&card, &display);
+        let offered = self.wayland.card_pictures.offer(card, &display);
         Trouble::default().hear("apps can't use the graphics card", offered);
-        self.card = Some(card);
     }
 
     /// The settings file is new or changed.
-    pub(super) fn read_settings(&mut self) {
-        let (new, mut mistakes) = settings::read(&self.settings, self.world.choices());
-        if let Some((settings, choices)) = new {
-            mistakes.extend(self.use_settings(settings, choices));
+    pub fn read_settings(&mut self) {
+        let (new, mut mistakes) = self.settings_file.read(&self.settings, &choices::as_in_file(self.world.choices()));
+        if let Some((settings, arrangement)) = new {
+            mistakes.extend(self.use_settings(settings, choices::from_file(arrangement)));
         }
         self.mistakes.are(mistakes);
     }
@@ -127,7 +133,7 @@ impl Oblio {
     /// Returns what's wrong with the shortcuts in them.
     pub fn use_settings(&mut self, new: Settings, choices: Choices) -> Vec<Mistake> {
         self.world.choose(choices);
-        self.touchpads.set_tap_to_click(new.touchpad.tap_to_click);
+        self.devices.set_tap_to_click(new.touchpad.tap_to_click);
         if new.cursor != self.settings.cursor {
             self.mouse.use_theme(new.cursor.clone());
         }

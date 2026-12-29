@@ -1,7 +1,7 @@
 use std::error::Error;
 
 use smithay::{
-    input::{SeatState, keyboard::KeyboardHandle, pointer::PointerHandle},
+    input::{Seat, SeatState, keyboard::KeyboardHandle, pointer::PointerHandle},
     output::Output,
     reexports::{
         calloop::LoopHandle,
@@ -11,13 +11,15 @@ use smithay::{
     wayland::{
         compositor::CompositorState,
         cursor_shape::CursorShapeManagerState,
-        selection::data_device::DataDeviceState,
+        pointer_gestures::PointerGesturesState,
+        selection::{data_device::DataDeviceState, primary_selection::PrimarySelectionState},
         shell::{
             kde::decoration::KdeDecorationState,
             wlr_layer::WlrLayerShellState,
             xdg::{XdgShellState, decoration::XdgDecorationState},
         },
         shm::ShmState,
+        viewporter::ViewporterState,
     },
 };
 
@@ -39,7 +41,10 @@ pub struct Wayland {
     pub(super) shm: ShmState,
     pub card_pictures: CardPictures,
     pub(super) seats: SeatState<Oblio>,
-    pub(super) clipboard: DataDeviceState,
+    pub(super) seat: Seat<Oblio>,
+    /// The two texts that apps can paste.
+    pub(super) copied: DataDeviceState,
+    pub(super) selected: PrimarySelectionState,
     pub(super) frames: KdeDecorationState,
     pub keyboard: KeyboardHandle<Oblio>,
     pub pointer: PointerHandle<Oblio>,
@@ -55,6 +60,8 @@ impl Wayland {
 
         CursorShapeManagerState::new::<Oblio>(display);
         XdgDecorationState::new::<Oblio>(display);
+        PointerGesturesState::new::<Oblio>(display);
+        ViewporterState::new::<Oblio>(display);
         display.create_global::<Oblio, OblioShellV1, _>(OblioShellV1::interface().version, ());
 
         Ok(Self {
@@ -67,7 +74,9 @@ impl Wayland {
             shm: ShmState::new::<Oblio>(display, []),
             card_pictures: CardPictures::new(),
             seats,
-            clipboard: DataDeviceState::new::<Oblio>(display),
+            seat,
+            copied: DataDeviceState::new::<Oblio>(display),
+            selected: PrimarySelectionState::new::<Oblio>(display),
             frames: KdeDecorationState::new::<Oblio>(display, DefaultMode::Server),
             keyboard,
             pointer,

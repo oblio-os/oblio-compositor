@@ -43,9 +43,11 @@ impl Oblio {
     fn tell_shell(&mut self) {
         // There are never that many.
         let number = |desktop: DesktopNumber| desktop.0.try_into().unwrap_or(u32::MAX);
+        let on_screen = self.world.desktop();
         self.shells.tell(News {
             desktops: number(self.world.last_desktop()),
-            on_screen: number(self.world.desktop()),
+            on_screen: number(on_screen),
+            tiles_new_windows: self.world.tiles_new_windows(on_screen),
             mistakes: self.mistakes.text(),
         });
     }

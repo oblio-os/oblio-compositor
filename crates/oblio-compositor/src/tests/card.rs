@@ -160,9 +160,11 @@ fn an_app_that_doesnt_ask_first_is_the_only_one_with_a_problem() {
     desk.card_reads = false;
     let _card = desk.of(bad).draw_on_card(window, (320, 240));
     desk.settle();
-    // What it had is cleared away as soon as any app says something, or when it ends.
+    assert!(desk.of(bad).cut_off && !desk.of(good).cut_off);
+    // Nobody listens to it any more, so it ends. What it had goes with it.
+    desk.crash(bad);
     desk.of(good).draw(other, (320, 240));
     desk.settle();
-    assert!(desk.of(bad).cut_off && !desk.of(good).cut_off);
+    assert!(!desk.of(good).cut_off);
     assert_eq!(desk.titles(), ["good"]);
 }

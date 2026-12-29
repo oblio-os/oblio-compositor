@@ -5,8 +5,9 @@
 //! Which part knows which:
 //!
 //! - `oblio-world`, a crate of its own, decides where every window is and which one is in use. It knows nothing of the rest.
+//! - `oblio-settings`, another one, knows the settings file and nothing else.
 //! - `host` is what it runs on: that window, or the computer itself. It doesn't know what we draw.
-//! - `theme`, `settings`, `title_bar` and `screen` are how things look, and drawing them. Each only knows the ones before it, and
+//! - `theme`, `title_bar` and `screen` are how things look, and drawing them. Each only knows the ones before it, and
 //!   none of them knows what happens on the desktop: they get told.
 //! - `window`, `layer`, `popup`, `mouse`, `input`, `apps` and `shell` each keep their own facts, get what they need, and answer. They can't write
 //!   each other's facts.
@@ -35,7 +36,6 @@ mod mouse;
 mod popup;
 mod request;
 mod screen;
-mod settings;
 mod shell;
 mod surface;
 #[cfg(test)]
@@ -50,6 +50,7 @@ fn main() -> ExitCode {
     // The system names us after the file we came from, and an older one of us, that `oblio-session` went back to, has none. This is
     // how `oblio-desktop` finds us.
     let _ = rustix::thread::set_name(c"oblio-compositor");
+    apps::allow_more_files();
     let ended = app::run(std::env::args_os().skip(1));
     match ended {
         Ok(()) => ExitCode::SUCCESS,

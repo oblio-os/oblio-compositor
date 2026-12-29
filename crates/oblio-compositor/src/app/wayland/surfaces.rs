@@ -2,7 +2,7 @@
 
 use smithay::{
     backend::renderer::utils::on_commit_buffer_handler,
-    delegate_compositor, delegate_shm,
+    delegate_compositor, delegate_shm, delegate_viewporter,
     reexports::wayland_server::{
         Client,
         backend::ClientData,
@@ -74,3 +74,5 @@ impl ShmHandler for Oblio {
     }
 }
 delegate_shm!(Oblio);
+// An app can show its picture in another size than it drew it. For one colour, one pixel is enough.
+delegate_viewporter!(Oblio);

@@ -1,6 +1,7 @@
 use std::thread::{self, JoinHandle};
 
 use cosmic_text::{Buffer, Color, Ellipsize, EllipsizeHeightLimit, Metrics, Shaping, SwashCache, Wrap};
+use oblio_settings::{Theme, TitleBarSettings};
 use oblio_world::Place;
 use smithay::{
     backend::{
@@ -11,10 +12,7 @@ use smithay::{
 };
 
 use super::{Button, Layout, canvas::Canvas, fonts::Fonts, icon};
-use crate::{
-    settings::TitleBarSettings,
-    theme::{CLOSE, ON_CLOSE, Theme},
-};
+use crate::theme::{self, CLOSE, ON_CLOSE};
 
 /// A title bar, as it should look now.
 #[derive(Clone, PartialEq)]
@@ -90,13 +88,13 @@ impl Painter {
         self.painted.retain(|(bar, _)| windows.contains(&bar.window));
     }
 
-    fn paint(&mut self, bar: &TitleBar, theme: &Theme) -> Canvas {
-        let (back, text) = (theme.bar(bar.in_use), theme.text_on_bar(bar.in_use));
+    fn paint(&mut self, bar: &TitleBar, colors: &Theme) -> Canvas {
+        let (back, text) = (theme::bar(colors, bar.in_use), theme::text_on_bar(colors, bar.in_use));
         let layout = Layout::new(bar.place.width, bar.place.height, &bar.look);
         let mut canvas = Canvas::filled(layout.width, layout.height, back);
 
         for (button, x) in layout.buttons() {
-            paint_button(&mut canvas, &layout, bar, (button, x), theme);
+            paint_button(&mut canvas, &layout, bar, (button, x), colors);
         }
         if bar.look.show_title {
             self.paint_title(&mut canvas, &layout, bar, text);
@@ -150,7 +148,7 @@ impl Painter {
 }
 
 /// An icon, in a circle while the pointer is on it. The button starts at x.
-fn paint_button(canvas: &mut Canvas, layout: &Layout, bar: &TitleBar, (button, x): (Button, i32), theme: &Theme) {
+fn paint_button(canvas: &mut Canvas, layout: &Layout, bar: &TitleBar, (button, x): (Button, i32), colors: &Theme) {
     let size = layout.icon();
     let thick = icon::thickness(size);
     // All odd or all even, like the line: then the icon is exactly in the middle of its circle.
@@ -159,10 +157,10 @@ fn paint_button(canvas: &mut Canvas, layout: &Layout, bar: &TitleBar, (button, x
     // A big icon gets a bigger circle, as far as the bar allows.
     let circle = like_the_line(layout.share(72).max(size * 3 / 2).min(layout.height - 2));
 
-    let mut color = theme.text_on_bar(bar.in_use);
+    let mut color = theme::text_on_bar(colors, bar.in_use);
     if let Some((_, pressed)) = bar.lit.filter(|(lit, _)| *lit == button) {
         let closes = button == Button::Close;
-        let behind = if closes { CLOSE } else { theme.hover() };
+        let behind = if closes { CLOSE } else { theme::hover(colors) };
         let solid = behind.a() * if pressed { 0.8 } else { 1.0 };
         let behind = Color32F::new(behind.r(), behind.g(), behind.b(), solid);
         let start = (layout.height - circle) / 2;

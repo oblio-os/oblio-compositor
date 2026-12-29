@@ -19,32 +19,29 @@ pub fn line(what: Arguments) {
     let _ = io::stderr().write_all(format!("{what}\n").as_bytes());
 }
 
-/// Something that we try again and again, many times a second. When it goes wrong, you hear it once, and not every time.
+/// Something that we try again and again, sometimes many times a second. When it goes wrong, you hear it once, and not every time.
 #[derive(Default)]
-pub struct Trouble(Option<String>);
+pub struct Trouble(Vec<(String, String)>);
 
 impl Trouble {
-    /// How it went this time.
+    /// How it went this time. `what` is what's wrong if it didn't work, and each has its own trouble.
     pub fn hear<T>(&mut self, what: &str, result: Result<T, impl Display>) -> Option<T> {
-        match result {
-            Ok(fine) => {
-                self.0 = None;
-                Some(fine)
-            }
-            Err(error) => {
-                if let Some(news) = self.news(error.to_string()) {
-                    say!("{what}: {news}");
-                }
-                None
-            }
+        let (fine, error) = match result {
+            Ok(fine) => (Some(fine), None),
+            Err(error) => (None, Some(error.to_string())),
+        };
+        if let Some(news) = self.news(what, error) {
+            say!("{what}: {news}");
         }
+        fine
     }
 
     /// Only if it's something else than the last time.
-    fn news(&mut self, error: String) -> Option<&str> {
-        let new = self.0.as_ref() != Some(&error);
-        self.0 = Some(error);
-        self.0.as_deref().filter(|_| new)
+    fn news(&mut self, what: &str, error: Option<String>) -> Option<String> {
+        let before = self.0.iter().position(|(other, _)| other == what).map(|at| self.0.remove(at).1);
+        let error = error?;
+        self.0.push((what.to_owned(), error.clone()));
+        Some(error).filter(|error| before.as_ref() != Some(error))
     }
 }
 
@@ -55,12 +52,14 @@ mod tests {
     #[test]
     fn you_hear_the_same_trouble_once_until_it_works_again() {
         let mut trouble = Trouble::default();
-        let says = |trouble: &mut Trouble, error: &str| trouble.news(error.into()).is_some();
+        let mut says = |what, error: Option<&str>| trouble.news(what, error.map(str::to_owned)).is_some();
         assert_eq!(
-            ["full", "full", "broken", "full"].map(|error| says(&mut trouble, error)),
-            [true, false, true, true]
+            [says("bar", Some("full")), says("bar", Some("full")), says("dock", Some("full"))],
+            [true, false, true]
         );
-        assert_eq!(trouble.hear("saving", Ok::<_, String>(3)), Some(3));
-        assert!(says(&mut trouble, "full"));
+        assert_eq!([says("bar", None), says("bar", Some("full")), says("dock", Some("full"))], [false, true, false]);
+        assert!(says("bar", Some("broken")), "another problem is news");
+        assert_eq!(trouble.hear("bar", Ok::<_, String>(3)), Some(3));
+        assert_eq!(trouble.hear("bar", Err::<i32, _>("full")), None);
     }
 }

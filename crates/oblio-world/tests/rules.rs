@@ -8,7 +8,7 @@ use std::{
 };
 
 use common::*;
-use oblio_world::{DesktopNumber, Edges, Keeps, Margin, Panel, Place, Shape, Side, State, World};
+use oblio_world::{DesktopNumber, Edges, Grip, Keeps, Margin, Panel, Place, Shape, Side, State, World};
 use serde_json::Value;
 
 /// The windows in this tile, and in the ones inside it.
@@ -222,7 +222,13 @@ fn go(seed: u64, steps: usize) {
             }
             _ => {
                 mouse = (random(SCREEN.0 as usize) as f64, random(SCREEN.1 as usize) as f64);
+                let was_tile = matches!(world.holding(), Some(Grip::Fixed { shape: Shape::Tiled, .. }));
                 world.act(DragTo(mouse));
+                // The mode of its desktop says what a tile is once it's loose.
+                if let (true, Some(Grip::Window { id, lifted, .. })) = (was_tile, world.holding()) {
+                    let stays = world.tiles_new_windows(world.desktop_of(*id).unwrap());
+                    assert_eq!(lifted.is_some(), stays, "seed {seed}");
+                }
             }
         }
         let mut broken = broken(&world);

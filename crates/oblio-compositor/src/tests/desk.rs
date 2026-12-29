@@ -12,6 +12,7 @@ use std::{
     time::Duration,
 };
 
+use oblio_settings::{Settings, SettingsFile};
 use oblio_world::{Choices, Place, TitleBars};
 use smithay::{
     backend::allocator::{Format, Fourcc, Modifier},
@@ -20,17 +21,17 @@ use smithay::{
 
 use super::{
     app::{App, Heard},
-    hand,
+    hand::{self, Gesture, Step},
 };
 use crate::{
-    app::inside::{ClientState, Log, Memory, Oblio, display},
-    host::{Card, Host, Nowhere, Terminals, Touchpads},
+    app::inside::{ClientState, Files, Log, Memory, Oblio, display},
+    host::{Card, Devices, Host, Nowhere, Terminals},
     screen::{Look, Screen},
-    settings::Settings,
 };
 
 pub const LEFT: u32 = 0x110;
 pub const RIGHT: u32 = 0x111;
+pub const MIDDLE: u32 = 0x112;
 
 /// Keys, by the numbers they have in Linux.
 pub const SUPER: u32 = 125;
@@ -49,6 +50,8 @@ pub const X: u32 = 45;
 pub const ONE: u32 = 2;
 pub const TWO: u32 = 3;
 pub const CTRL: u32 = 29;
+pub const CAPS: u32 = 58;
+pub const NUM: u32 = 69;
 /// Up, left, right and down.
 pub const ARROWS: [u32; 4] = [103, 105, 106, 108];
 
@@ -100,15 +103,17 @@ impl Desk {
 
     fn with(memory: PathBuf) -> Self {
         let display: Display<Oblio> = display().unwrap();
-        let (terminals, touchpads) = (Terminals::none(), Touchpads::default());
-        let remembered = Memory::in_file(memory.clone());
-        let log = Log::in_file(memory.with_extension("log"));
+        let (terminals, devices) = (Terminals::none(), Devices::default());
+        let files = Files {
+            memory: Memory::in_file(memory.clone()),
+            log: Log::in_file(memory.with_extension("log")),
+            settings: SettingsFile::at(memory.with_extension("toml")),
+        };
         let events = EventLoop::try_new().unwrap();
         let name = "a-test".into();
-        let mut oblio =
-            Oblio::new(&display.handle(), events.handle(), name, remembered, log, terminals, touchpads).unwrap();
+        let mut oblio = Oblio::new(&display.handle(), events.handle(), name, files, terminals, devices).unwrap();
         let reads = [Format { code: Fourcc::Xrgb8888, modifier: Modifier::Linear }];
-        oblio.draws_with(Card::pretend(1, reads.into_iter().collect()));
+        oblio.draws_with(&Card::pretend(1, reads.into_iter().collect()));
         // With title bars, so there's something to grab.
         let title_bars = TitleBars { all: true, ..TitleBars::default() };
         oblio.use_settings(Settings::default(), Choices { title_bars, desktops: 5, ..Choices::default() });
@@ -144,7 +149,7 @@ impl Desk {
 
     /// Not every graphics card can lay the cursor over the picture itself. Then we draw it.
     pub fn draws_the_cursor(&mut self) {
-        self.nowhere().lays_cursor = false;
+        self.nowhere().draws_the_cursor();
         self.look = None;
         self.settle();
     }
@@ -168,6 +173,11 @@ impl Desk {
     /// Where it writes down what happens.
     pub fn log(&self) -> PathBuf {
         self.memory.with_extension("log")
+    }
+
+    /// Its own settings file.
+    pub fn settings(&self) -> PathBuf {
+        self.memory.with_extension("toml")
     }
 
     /// A new app connects.
@@ -273,6 +283,11 @@ impl Desk {
         self.oblio.input(hand::key(self.time, key, down));
         self.settle();
     }
+    pub fn fingers(&mut self, gesture: Gesture, step: Step) {
+        self.time += 10;
+        self.oblio.input(hand::fingers(self.time, gesture, step));
+        self.settle();
+    }
     /// These keys together, like Super and Q.
     pub fn keys(&mut self, keys: &[u32]) {
         keys.iter().for_each(|key| self.key(*key, true));
@@ -323,6 +338,7 @@ impl Drop for Desk {
     fn drop(&mut self) {
         if !self.memory.as_os_str().is_empty() {
             let _ = fs::remove_file(&self.memory);
+            let _ = fs::remove_file(self.settings());
             let log = self.log();
             for file in [log.clone(), log.with_added_extension("1"), log.with_added_extension("2")] {
                 let _ = fs::remove_file(file);

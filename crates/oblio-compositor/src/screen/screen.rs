@@ -1,5 +1,6 @@
 use std::{error::Error, mem, time::Instant};
 
+use oblio_settings::Theme;
 use oblio_world::Fit;
 use smithay::{
     backend::allocator::dmabuf::Dmabuf,
@@ -23,7 +24,7 @@ use super::{
 };
 use crate::{
     host::{Card, Host},
-    theme::Theme,
+    theme::drawn,
     title_bar::{Painter, TitleBar},
 };
 
@@ -90,6 +91,11 @@ pub struct Screen {
 impl Screen {
     pub fn new(mut host: Host) -> Result<Self, GlesError> {
         let programs = Programs::new(host.renderer())?;
+        // Everything we draw with is ready now. What the driver made it with stays in memory, unless we say that we're done with it.
+        // SAFETY: if it's needed again after all, it starts again.
+        host.renderer().with_context(|gl| unsafe { gl.ReleaseShaderCompiler() })?;
+        // SAFETY: it only gives the system back what nobody uses. Otherwise that stays with us until we need it.
+        unsafe { libc::malloc_trim(0) };
         Ok(Self { host, programs, fills: Fills::default(), painter: Painter::new(), last: Vec::new() })
     }
 
@@ -157,7 +163,7 @@ impl Screen {
         let (front, back) = (self.drawings(&scene.front), self.drawings(&scene.back));
         let between = windows.iter().flat_map(|window| &window.things);
         let everything: Vec<&Thing> = cursor.iter().chain(&front).chain(between).chain(&back).collect();
-        let shown = self.host.show(&everything, theme.background)?;
+        let shown = self.host.show(&everything, drawn(theme.background))?;
         self.last = windows;
         Ok(shown)
     }

@@ -1,12 +1,11 @@
 // Who hears a key.
 
-use oblio_world::Choices;
+use oblio_settings::{Arrangement, Settings};
 
 use super::{
     app::Heard,
-    desk::{A, CTRL, D, Desk, LEFT, Q, SCREEN, SHIFT, SUPER, V, X},
+    desk::{A, CAPS, CTRL, D, Desk, LEFT, NUM, Q, SCREEN, SHIFT, SUPER, V, X},
 };
-use crate::settings::Settings;
 
 fn keys(heard: Vec<Heard>) -> Vec<Heard> {
     heard.into_iter().filter(|heard| matches!(heard, Heard::Key(..))).collect()
@@ -40,7 +39,7 @@ fn an_app_hears_nothing_of_our_shortcuts() {
 fn choose(desk: &mut Desk, shortcuts: &str) {
     let text = format!("[shortcuts]\n{shortcuts}");
     let choices = desk.oblio.world.choices().clone();
-    let (new, _) = Settings::from_text(&text, &desk.oblio.settings, &Choices::default());
+    let (new, _) = Settings::from_text(&text, &desk.oblio.settings, &Arrangement::default());
     desk.oblio.use_settings(new.unwrap().0, choices);
     desk.settle();
 }
@@ -103,4 +102,28 @@ fn the_mouse_moves_a_window_with_the_key_that_you_chose() {
         desk.key(key, false);
         assert_eq!(desk.place("one").x - before.x, moves);
     }
+}
+
+#[test]
+fn the_light_of_caps_lock_is_on_when_it_is() {
+    let mut desk = Desk::new();
+    let app = desk.app();
+    let lights = |desk: &Desk| {
+        let lights = desk.oblio.devices.lights();
+        (lights.caps.unwrap_or_default(), lights.num.unwrap_or_default())
+    };
+    assert_eq!(lights(&desk), (false, false));
+    // Without a window too.
+    desk.keys(&[CAPS]);
+    assert_eq!(lights(&desk), (true, false));
+    desk.open(app, "one");
+    desk.keys(&[NUM]);
+    assert_eq!(lights(&desk), (true, true));
+    // Not while you type, or use a shortcut.
+    desk.keys(&[A]);
+    desk.keys(&[SUPER, V]);
+    assert_eq!(lights(&desk), (true, true));
+    desk.keys(&[CAPS]);
+    desk.keys(&[NUM]);
+    assert_eq!(lights(&desk), (false, false));
 }
